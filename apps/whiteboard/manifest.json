@@ -1,6 +1,6 @@
 {
  "key": "whiteboard",
- "version": "1.11.0",
+ "version": "1.12.0",
  "name": {
   "en": "Diagram",
   "fr": "Diagramme"
@@ -638,6 +638,69 @@
     },
     "locked": {
      "type": "boolean"
+    }
+   }
+  },
+  "frame": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "type",
+    "x",
+    "y",
+    "z",
+    "w",
+    "h",
+    "name",
+    "order"
+   ],
+   "properties": {
+    "type": {
+     "const": "frame"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -100000,
+     "maximum": 100000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -100000,
+     "maximum": 100000
+    },
+    "z": {
+     "type": "string",
+     "maxLength": 40
+    },
+    "author": {
+     "type": "string",
+     "maxLength": 80
+    },
+    "w": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100000
+    },
+    "group": {
+     "type": "string",
+     "maxLength": 80
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 80
+    },
+    "order": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100000
     }
    }
   },

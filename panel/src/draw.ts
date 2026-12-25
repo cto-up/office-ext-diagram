@@ -9,6 +9,7 @@ import {
   pairs,
   route,
   type Arrow,
+  type Box,
   type Dash,
   type El,
   type Head,
@@ -113,10 +114,14 @@ export function wrap(text: string, chars: number, maxLines: number): string[] {
 /** pictureSvg draws every element as plain SVG (no HTML inside), so a canvas
  * can turn it into a PNG without being tainted. */
 export function pictureSvg(
-  els: El[],
+  all: El[],
   ink: string,
-  paper: string
+  paper: string,
+  /** What it shows; without it, everything and a margin. */
+  part?: Box
 ): { svg: string; w: number; h: number } {
+  // A frame says what to show, and is no part of it.
+  const els = all.filter((e) => e.type !== "frame");
   let x0 = Infinity,
     y0 = Infinity,
     x1 = -Infinity,
@@ -134,9 +139,10 @@ export function pictureSvg(
     x1 = 400;
     y1 = 300;
   }
-  const m = 40;
-  const w = Math.ceil(x1 - x0 + m * 2),
-    h = Math.ceil(y1 - y0 + m * 2);
+  const m = part ? 0 : 40;
+  const w = part?.w ?? Math.ceil(x1 - x0 + m * 2),
+    h = part?.h ?? Math.ceil(y1 - y0 + m * 2);
+  if (part) [x0, y0] = [part.x, part.y];
   const parts: string[] = [];
   for (const e of [...els].sort(byZ)) {
     const rot = (e as { rot?: number }).rot;
@@ -374,7 +380,12 @@ export function textBox(
     return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h + 4, w, h: 48 };
   }
   if (kind === "browser")
-    return { x: b.x + b.w * 0.03, y: b.y + b.h * 0.14, w: b.w * 0.94, h: b.h * 0.84 };
+    return {
+      x: b.x + b.w * 0.03,
+      y: b.y + b.h * 0.14,
+      w: b.w * 0.94,
+      h: b.h * 0.84,
+    };
   const inset =
     kind === "diamond" || kind === "star"
       ? 0.22
@@ -382,9 +393,9 @@ export function textBox(
         ? 0.25
         : ["data", "preparation", "subprocess", "dropdown"].includes(kind)
           ? 0.14
-        : kind === "ellipse" || kind === "cloud"
-          ? 0.14
-          : 0.06;
+          : kind === "ellipse" || kind === "cloud"
+            ? 0.14
+            : 0.06;
   const top = kind === "triangle" ? 0.45 : kind === "callout" ? 0.0 : inset;
   const bottom = kind === "callout" ? 0.25 : inset;
   return {

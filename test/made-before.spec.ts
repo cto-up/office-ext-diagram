@@ -14,7 +14,7 @@ const made = (version: string) =>
     El
   >;
 
-describe.each(["1.4.0", "1.9.0", "1.11.0"])("a board made with %s", (version) => {
+describe.each(["1.4.0", "1.9.0", "1.11.0", "1.12.0"])("a board made with %s", (version) => {
   const elements = made(version);
 
   it("is drawn as that version drew it", () => {
@@ -37,7 +37,7 @@ describe.each(["1.4.0", "1.9.0", "1.11.0"])("a board made with %s", (version) =>
 });
 
 it("the boards made before hold one element of each type", () => {
-  const types = ["1.4.0", "1.9.0"].flatMap((v) =>
+  const types = ["1.4.0", "1.9.0", "1.12.0"].flatMap((v) =>
     Object.values(made(v)).map((e) => e.type)
   );
   // A suggestion is not drawn until a person keeps it; saved is the team's.

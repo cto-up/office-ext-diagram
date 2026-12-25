@@ -190,8 +190,9 @@ test("selected stickies become cards, and the board becomes a picture, both aske
   );
 
   await page.evaluate(() => (window.ACTION_ANSWER = { posted: true }));
-  await a.getByRole("button", { name: "Share a picture of the board" }).click();
-  await expect(a.getByText("Picture posted in the meeting chat")).toBeVisible();
+  await a.getByRole("button", { name: "Export", exact: true }).click();
+  await a.locator('[data-test="wb-export"]').click();
+  await expect(a.getByText("Posted in the meeting chat")).toBeVisible();
   const picture = await page.evaluate(() => window.actions[1]);
   expect(picture.name).toBe("image.export");
   expect((picture.args as { png: string }).png).toMatch(

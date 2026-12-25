@@ -1,6 +1,6 @@
 {
   "name": "office-ext-diagram",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -28,6 +28,7 @@
     "esbuild": "^0.25.0",
     "happy-dom": "^20.0.0",
     "office-ext": "^0.1.0",
+    "pdfjs-dist": "^5.7.284",
     "typescript": "~5.7.3",
     "vite": "^6.4.6",
     "vite-plugin-singlefile": "^2.3.4",

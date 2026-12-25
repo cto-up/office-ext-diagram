@@ -18,7 +18,8 @@ export type Tool =
   | "ellipse"
   | "arrow"
   | "vote"
-  | "laser";
+  | "laser"
+  | "frame";
 
 export interface Base extends AppElement {
   x: number;
@@ -163,6 +164,20 @@ export interface Section extends Base {
   h: number;
   title: string;
 }
+/** A part of the board that is shown alone: a step of a presentation, a page. */
+export interface Frame extends Base {
+  type: "frame";
+  w: number;
+  h: number;
+  name: string;
+  order: number;
+}
+export const MAX_FRAMES = 100;
+export const MAX_FRAME_NAME = 80;
+export const framesOf = <T extends { type: string }>(els: T[]) =>
+  els
+    .filter((e): e is T & Frame & { id: string } => e.type === "frame")
+    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
 export interface Dot extends Base {
   type: "dot";
   target: string;
@@ -185,6 +200,7 @@ export type El =
   | ShapeEl
   | Arrow
   | Section
+  | Frame
   | Dot
   | ImageEl;
 
@@ -297,6 +313,7 @@ export function localBox(el: El): Box {
     case "shape":
     case "image":
     case "section":
+    case "frame":
       return { x: el.x, y: el.y, w: el.w, h: el.h };
     case "text": {
       // Sized to its text, wrapped at its width.
@@ -334,8 +351,10 @@ export const inside = (b: Box, x: number, y: number) =>
 export const overlaps = (a: Box, b: Box) =>
   a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
 
+/** The name of a frame is above it. */
+export const FRAME_LABEL = 28;
 /** hit is the topmost element under a board point; sections only by their
- * title bar, so stickies inside stay easy to pick. */
+ * title bar and frames by their name and edges, so what is inside stays easy to pick. */
 export function hit(
   els: El[],
   px: number,
@@ -349,6 +368,21 @@ export function hit(
     const { x, y } = toLocal(el, px, py);
     if (el.type === "section") {
       if (inside({ x: el.x, y: el.y, w: el.w, h: 48 }, x, y)) return el;
+      continue;
+    }
+    if (el.type === "frame") {
+      const near = (d: number) => ({
+        x: el.x - d,
+        y: el.y - d,
+        w: el.w + 2 * d,
+        h: el.h + 2 * d,
+      });
+      const label = { x: el.x, y: el.y - FRAME_LABEL, w: el.w, h: FRAME_LABEL };
+      if (
+        inside(label, x, y) ||
+        (inside(near(tolerance), x, y) && !inside(near(-tolerance), x, y))
+      )
+        return el;
       continue;
     }
     if (el.type === "stroke") {

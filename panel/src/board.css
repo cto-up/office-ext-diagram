@@ -271,3 +271,49 @@ kbd { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; p
 .proposal .quiet:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
 .phone .proposal { bottom: 72px; }
 .phone .proposal button { min-height: 44px; }
+
+/* Frames, and the board shown frame by frame */
+.canvas.tool-frame { cursor: crosshair; }
+.frame rect { fill: none; stroke: hsl(var(--muted-foreground)); stroke-width: 1.5; stroke-dasharray: 2 5; stroke-linecap: round; }
+.frame text { fill: hsl(var(--muted-foreground)); font-size: 18px; font-weight: 600; }
+.frames ol { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.frames li { display: flex; align-items: center; gap: 2px; }
+.frames .number { font-size: 14px; font-variant-numeric: tabular-nums; }
+.frames .name { font-size: 14px; }
+.frames input, .export select {
+  flex: 1; min-width: 0; min-height: 36px; padding: 6px 8px; border: 1px solid hsl(var(--border)); border-radius: 8px; box-sizing: border-box;
+  background: hsl(var(--background)); color: inherit; font: inherit; font-size: 14px;
+}
+.phone .frames input, .phone .export select { font-size: 16px; min-height: 44px; }
+.outline .act.main { margin-top: 12px; width: 100%; justify-content: center; }
+.phone .outline .act.main, .phone .outline .add { min-height: 44px; }
+.outline .muted { margin: 4px 0; line-height: 1.4; }
+.outline :is(input, select, .add):focus-visible, .choices input:focus-visible + span { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+.export fieldset { margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+.export legend, .export .field { padding: 0; font-size: 13px; font-weight: 600; }
+.export .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.export .field select { font-weight: 400; width: 100%; flex: none; }
+.choices { display: flex; gap: 6px; margin-top: 4px; }
+.choices label { flex: 1; position: relative; cursor: pointer; }
+.choices input { position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
+.choices span { display: flex; align-items: center; justify-content: center; min-height: 36px; border-radius: 8px; border: 1px solid hsl(var(--border)); font-size: 14px; }
+.phone .choices span { min-height: 44px; }
+.choices input:checked + span { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); border-color: transparent; }
+
+.curtain { fill: hsl(var(--muted)); }
+.staged .canvas { background-image: none; }
+.staged .frame { display: none; }
+.staged > :not(.canvas, .stage, .cursors, .sr-only) { display: none; }
+.stage { position: absolute; inset: 0; z-index: 8; outline: none; touch-action: none; }
+.stage .bar {
+  position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: calc(100% - 16px); padding: 4px 6px;
+  background: hsl(var(--card)); border-radius: 12px; box-shadow: 0 2px 12px rgb(0 0 0 / 0.10), 0 0 0 1px hsl(var(--border));
+}
+.stage p { margin: 0 6px; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage .count { font-variant-numeric: tabular-nums; color: hsl(var(--muted-foreground)); }
+.stage .quiet {
+  flex: none; min-height: 36px; padding: 0 12px; border: 1px solid hsl(var(--border)); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 14px; cursor: pointer;
+}
+.stage .quiet:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+.phone .stage .quiet { min-height: 44px; }
+.outline:is(.frames, .export) { bottom: auto; max-height: calc(100% - 72px); }

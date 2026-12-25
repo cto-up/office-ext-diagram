@@ -21,6 +21,10 @@
           {{ el.title }}
         </text>
       </g>
+      <g v-else-if="el.type === 'frame'" class="frame">
+        <rect :x="el.x" :y="el.y" :width="el.w" :height="el.h" rx="2" />
+        <text :x="el.x" :y="el.y - 9">{{ el.name }}</text>
+      </g>
       <path
         v-else-if="el.type === 'stroke'"
         :d="strokePath(el)"

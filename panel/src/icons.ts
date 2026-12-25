@@ -34,9 +34,6 @@ export const ICONS = {
   redo: svg(
     '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>'
   ),
-  image: svg(
-    '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>'
-  ),
   cards: svg(
     '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>'
   ),
@@ -105,6 +102,16 @@ export const ICONS = {
   tidy: svg(
     '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>'
   ),
+  present: svg(
+    '<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>'
+  ),
+  export: svg(
+    '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>'
+  ),
+  up: svg('<path d="m18 15-6-6-6 6"/>'),
+  down: svg('<path d="m6 9 6 6 6-6"/>'),
+  previous: svg('<path d="m15 18-6-6 6-6"/>'),
+  next: svg('<path d="m9 18 6-6-6-6"/>'),
   lock: svg(
     '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
   ),
@@ -116,6 +123,7 @@ export const ICONS = {
   ),
 };
 
+/** The tools with a button; a frame is added from the panel Frames, or with F. */
 export const TOOLS: { id: Tool; icon: string }[] = (
   [
     "select",
@@ -130,5 +138,5 @@ export const TOOLS: { id: Tool; icon: string }[] = (
     "arrow",
     "vote",
     "laser",
-  ] as Tool[]
+  ] as Exclude<Tool, "frame">[]
 ).map((id) => ({ id, icon: ICONS[id] }));

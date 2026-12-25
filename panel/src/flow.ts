@@ -77,7 +77,7 @@ const lies = (side: Side) => side === "right" || side === "left";
  * further across the way, on both sides, below or right first. */
 export function freePlace(box: Box, side: Side, els: El[]): Box {
   const taken = els
-    .filter((e) => !["section", "dot", "arrow"].includes(e.type))
+    .filter((e) => !["section", "frame", "dot", "arrow"].includes(e.type))
     .map(bounds);
   const room = (b: Box) => {
     const wide = { x: b.x - 10, y: b.y - 10, w: b.w + 20, h: b.h + 20 };

@@ -13,6 +13,7 @@ const en = {
     arrow: "Arrow (A)",
     vote: "Vote with dots (D)",
     laser: "Laser pointer (L)",
+    frame: "Frame (F)",
   },
   undo: "Undo (Ctrl+Z)",
   redo: "Redo (Ctrl+Shift+Z)",
@@ -42,9 +43,54 @@ const en = {
   announce: "{names} changed the board ({n} changes)",
   announceStickies: "{names} added {n} sticky notes",
   close: "Close",
-  share: "Share a picture of the board",
-  posted: "Picture posted in the meeting chat",
-  downloaded: "Picture downloaded",
+  frames: {
+    open: "Frames: present the board step by step",
+    title: "Frames",
+    about:
+      "A frame is a part of the board. Present shows them one after the other, full screen.",
+    none: "This board has no frame to present.",
+    add: "Add a frame around what is on the screen",
+    addAround: "Add a frame around the selection",
+    nth: "Frame {n}",
+    name: "Name of frame {n}",
+    show: "Show {name}",
+    earlier: "Earlier",
+    later: "Later",
+    moved: "{name} is now number {n}",
+    many: "A board has {max} frames at most.",
+    present: "Present",
+    previous: "Previous frame",
+    next: "Next frame",
+    end: "End",
+    presents: "{name} presents",
+    watch: "Follow",
+    stopFollowing: "Stop following",
+  },
+  export: {
+    title: "Export",
+    as: "Format",
+    about: {
+      png: "A picture, for a slide or a message.",
+      svg: "A drawing that stays sharp at any size, and can be edited in a drawing program.",
+      pdf: "A document whose text can be searched and copied.",
+    },
+    what: "What",
+    selection: "The selection ({n})",
+    board: "The whole board",
+    frames: "Every frame, a page each ({n})",
+    frame: "Frame {n}: {name}",
+    size: "Size",
+    pixels: "{w} × {h} pixels",
+    capped: "{w} × {h} pixels: the largest a picture can be here.",
+    make: "Export",
+    busy: "Exporting…",
+    posted: "Posted in the meeting chat",
+    downloaded: "Downloaded",
+    tooLarge:
+      "This file is over 10 MB. Export a part of the board, or a smaller size.",
+    failed:
+      "The file could not be made. Try a part of the board, or another format.",
+  },
   shapes: {
     rect: "Rectangle",
     rounded: "Rounded rectangle",
@@ -156,7 +202,8 @@ const en = {
     found: "Found",
     none: "No shape has this name. Try another word.",
     team: "Our team",
-    empty: "Select what you drew, then Save as a shape: your whole team finds it here.",
+    empty:
+      "Select what you drew, then Save as a shape: your whole team finds it here.",
     fromFile: "From the file, while this board is open",
     saveAs: "Save as a shape",
     name: "Name of the shape, for everyone in {team}",
@@ -171,14 +218,17 @@ const en = {
     added: "{n} shape(s) added to Our team.",
     ready: "{n} shape(s) read, kept here while this board is open.",
     unread: "These could not be read:",
-    notLibrary: "This file cannot be added. Use an image, or a library of shapes that ends with .excalidrawlib.",
+    notLibrary:
+      "This file cannot be added. Use an image, or a library of shapes that ends with .excalidrawlib.",
     noFile: "This file has no shape that can be read.",
     failed: "The team's shapes did not answer. Try again.",
     over: {
       name: "{n} characters; {max} at most.",
-      elements: "This selection has {n} drawings; a shape holds {max} at most. Select fewer.",
+      elements:
+        "This selection has {n} drawings; a shape holds {max} at most. Select fewer.",
       size: "This selection takes {n} KB; a shape takes {max} KB at most. Leave out pictures.",
-      shapes: "Your team would have {n} shapes; it keeps {max} at most. Remove some first.",
+      shapes:
+        "Your team would have {n} shapes; it keeps {max} at most. Remove some first.",
       all: "Your team's shapes would take {n} KB; {max} KB at most. Remove some first.",
       file: "This file is {n} KB; {max} KB at most.",
     },
@@ -225,7 +275,8 @@ const en = {
     added: "Shape added and linked. Type its text.",
     tidy: "Tidy up the diagram",
     tidied: "Diagram tidied up",
-    alreadyTidy: "Nothing to move: link shapes with arrows first, or it is tidy already.",
+    alreadyTidy:
+      "Nothing to move: link shapes with arrows first, or it is tidy already.",
     kind: "Change the shape",
     then: "Then: {names}",
     noText: "no text",
@@ -240,13 +291,16 @@ const en = {
     end: "End of the line",
     heads: { none: "nothing", arrow: "arrow", dot: "dot" },
   },
-  pasteTooLong: "This text has {n} characters; a board takes {max} at once. Paste it in parts.",
+  pasteTooLong:
+    "This text has {n} characters; a board takes {max} at once. Paste it in parts.",
   mermaid: {
     read: "Diagram added: {n} shapes",
     notRead: "Kept as text. These kinds of Mermaid become shapes: {kinds}.",
     tooLarge: {
-      nodes: "This diagram has {n} shapes; {max} at most can be pasted. Paste a part of it.",
-      links: "This diagram has {n} arrows; {max} at most can be pasted. Paste a part of it.",
+      nodes:
+        "This diagram has {n} shapes; {max} at most can be pasted. Paste a part of it.",
+      links:
+        "This diagram has {n} arrows; {max} at most can be pasted. Paste a part of it.",
       text: "A text in this diagram has {n} characters; {max} at most. Shorten it, then paste again.",
     },
   },
@@ -297,13 +351,16 @@ const en = {
   } as Record<string, string>,
   shortcutList: [
     ["Tab", "On a shape: add the next one, linked, and type"],
-    ["Enter", "On a linked shape: add one beside it; on another: type its text"],
+    [
+      "Enter",
+      "On a linked shape: add one beside it; on another: type its text",
+    ],
     ["Shift+Tab", "Back to the shape before"],
     ["1 … 9", "Change the selected shape"],
     ["F2", "Type the text of the selection"],
     ["V P H E", "Select, pen, highlighter, eraser"],
     ["N T R O A", "Sticky, text, rectangle, ellipse, arrow"],
-    ["D L", "Vote dots, laser pointer"],
+    ["D L F", "Vote dots, laser pointer, frame"],
     ["Space + drag", "Move around"],
     ["Ctrl + wheel, + −, 0", "Zoom, show everything"],
     ["Delete", "Delete the selection"],
@@ -315,7 +372,7 @@ const en = {
   ] as [string, string][],
 };
 
-type Words = typeof en;
+export type Words = typeof en;
 
 const fr: Words = {
   tools: {
@@ -331,6 +388,7 @@ const fr: Words = {
     arrow: "Flèche (A)",
     vote: "Voter avec des gommettes (D)",
     laser: "Pointeur laser (L)",
+    frame: "Cadre (F)",
   },
   undo: "Annuler (Ctrl+Z)",
   redo: "Rétablir (Ctrl+Maj+Z)",
@@ -361,9 +419,54 @@ const fr: Words = {
   announce: "{names} ont modifié le tableau ({n} changements)",
   announceStickies: "{names} ont ajouté {n} notes",
   close: "Fermer",
-  share: "Partager une image du tableau",
-  posted: "Image publiée dans le chat de la réunion",
-  downloaded: "Image téléchargée",
+  frames: {
+    open: "Cadres : présenter le tableau pas à pas",
+    title: "Cadres",
+    about:
+      "Un cadre est une partie du tableau. Présenter les montre l'un après l'autre, en plein écran.",
+    none: "Ce tableau n'a aucun cadre à présenter.",
+    add: "Ajouter un cadre autour de ce qui est à l'écran",
+    addAround: "Ajouter un cadre autour de la sélection",
+    nth: "Cadre {n}",
+    name: "Nom du cadre {n}",
+    show: "Montrer {name}",
+    earlier: "Plus tôt",
+    later: "Plus tard",
+    moved: "{name} est maintenant le numéro {n}",
+    many: "Un tableau a {max} cadres au plus.",
+    present: "Présenter",
+    previous: "Cadre précédent",
+    next: "Cadre suivant",
+    end: "Terminer",
+    presents: "{name} présente",
+    watch: "Suivre",
+    stopFollowing: "Ne plus suivre",
+  },
+  export: {
+    title: "Exporter",
+    as: "Format",
+    about: {
+      png: "Une image, pour une diapositive ou un message.",
+      svg: "Un dessin net à toute taille, modifiable dans un logiciel de dessin.",
+      pdf: "Un document dont le texte se cherche et se copie.",
+    },
+    what: "Quoi",
+    selection: "La sélection ({n})",
+    board: "Tout le tableau",
+    frames: "Chaque cadre, une page chacun ({n})",
+    frame: "Cadre {n} : {name}",
+    size: "Taille",
+    pixels: "{w} × {h} pixels",
+    capped: "{w} × {h} pixels : le plus grand possible ici.",
+    make: "Exporter",
+    busy: "Export en cours…",
+    posted: "Publié dans le chat de la réunion",
+    downloaded: "Téléchargé",
+    tooLarge:
+      "Ce fichier dépasse 10 Mo. Exportez une partie du tableau, ou une taille plus petite.",
+    failed:
+      "Le fichier n'a pas pu être fait. Essayez une partie du tableau, ou un autre format.",
+  },
   shapes: {
     rect: "Rectangle",
     rounded: "Rectangle arrondi",
@@ -474,7 +577,8 @@ const fr: Words = {
     found: "Trouvées",
     none: "Aucune forme ne porte ce nom. Essayez un autre mot.",
     team: "Notre équipe",
-    empty: "Sélectionnez ce que vous avez dessiné, puis Garder comme forme : toute l'équipe le retrouve ici.",
+    empty:
+      "Sélectionnez ce que vous avez dessiné, puis Garder comme forme : toute l'équipe le retrouve ici.",
     fromFile: "Du fichier, tant que ce tableau est ouvert",
     saveAs: "Garder comme forme",
     name: "Nom de la forme, pour toute l'équipe {team}",
@@ -489,14 +593,17 @@ const fr: Words = {
     added: "{n} forme(s) ajoutée(s) à Notre équipe.",
     ready: "{n} forme(s) lue(s), gardée(s) ici tant que ce tableau est ouvert.",
     unread: "Celles-ci n'ont pas pu être lues :",
-    notLibrary: "Ce fichier ne peut pas être ajouté. Prenez une image, ou un fichier de formes qui finit par .excalidrawlib.",
+    notLibrary:
+      "Ce fichier ne peut pas être ajouté. Prenez une image, ou un fichier de formes qui finit par .excalidrawlib.",
     noFile: "Ce fichier n'a aucune forme lisible.",
     failed: "Les formes de l'équipe n'ont pas répondu. Réessayez.",
     over: {
       name: "{n} caractères ; {max} au plus.",
-      elements: "Cette sélection a {n} dessins ; une forme en contient {max} au plus. Sélectionnez-en moins.",
+      elements:
+        "Cette sélection a {n} dessins ; une forme en contient {max} au plus. Sélectionnez-en moins.",
       size: "Cette sélection prend {n} Ko ; une forme prend {max} Ko au plus. Laissez les images de côté.",
-      shapes: "Votre équipe aurait {n} formes ; elle en garde {max} au plus. Retirez-en d'abord.",
+      shapes:
+        "Votre équipe aurait {n} formes ; elle en garde {max} au plus. Retirez-en d'abord.",
       all: "Les formes de votre équipe prendraient {n} Ko ; {max} Ko au plus. Retirez-en d'abord.",
       file: "Ce fichier fait {n} Ko ; {max} Ko au plus.",
     },
@@ -544,7 +651,8 @@ const fr: Words = {
     added: "Forme ajoutée et reliée. Écrivez son texte.",
     tidy: "Ranger le diagramme",
     tidied: "Diagramme rangé",
-    alreadyTidy: "Rien à déplacer : reliez d'abord des formes par des flèches, ou tout est déjà rangé.",
+    alreadyTidy:
+      "Rien à déplacer : reliez d'abord des formes par des flèches, ou tout est déjà rangé.",
     kind: "Changer la forme",
     then: "Puis : {names}",
     noText: "sans texte",
@@ -559,13 +667,17 @@ const fr: Words = {
     end: "Fin de la ligne",
     heads: { none: "rien", arrow: "flèche", dot: "point" },
   },
-  pasteTooLong: "Ce texte a {n} caractères ; un tableau en prend {max} à la fois. Collez-le en plusieurs parties.",
+  pasteTooLong:
+    "Ce texte a {n} caractères ; un tableau en prend {max} à la fois. Collez-le en plusieurs parties.",
   mermaid: {
     read: "Diagramme ajouté : {n} formes",
-    notRead: "Gardé comme texte. Ces types de Mermaid deviennent des formes : {kinds}.",
+    notRead:
+      "Gardé comme texte. Ces types de Mermaid deviennent des formes : {kinds}.",
     tooLarge: {
-      nodes: "Ce diagramme a {n} formes ; on peut en coller {max} au plus. Collez-en une partie.",
-      links: "Ce diagramme a {n} flèches ; on peut en coller {max} au plus. Collez-en une partie.",
+      nodes:
+        "Ce diagramme a {n} formes ; on peut en coller {max} au plus. Collez-en une partie.",
+      links:
+        "Ce diagramme a {n} flèches ; on peut en coller {max} au plus. Collez-en une partie.",
       text: "Un texte de ce diagramme a {n} caractères ; {max} au plus. Raccourcissez-le, puis collez à nouveau.",
     },
   },
@@ -616,13 +728,16 @@ const fr: Words = {
   },
   shortcutList: [
     ["Tab", "Sur une forme : ajouter la suivante, reliée, et écrire"],
-    ["Entrée", "Sur une forme reliée : en ajouter une à côté ; sur une autre : écrire son texte"],
+    [
+      "Entrée",
+      "Sur une forme reliée : en ajouter une à côté ; sur une autre : écrire son texte",
+    ],
     ["Maj+Tab", "Revenir à la forme d'avant"],
     ["1 … 9", "Changer la forme sélectionnée"],
     ["F2", "Écrire le texte de la sélection"],
     ["V P H E", "Sélection, stylo, surligneur, gomme"],
     ["N T R O A", "Note, texte, rectangle, ellipse, flèche"],
-    ["D L", "Gommettes, pointeur laser"],
+    ["D L F", "Gommettes, pointeur laser, cadre"],
     ["Espace + glisser", "Se déplacer"],
     ["Ctrl + molette, + −, 0", "Zoomer, tout afficher"],
     ["Suppr", "Supprimer la sélection"],

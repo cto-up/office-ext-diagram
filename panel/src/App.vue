@@ -1,7 +1,7 @@
 <template>
   <div
     class="wb"
-    :class="{ phone, readonly: !app.canEdit, dropping }"
+    :class="{ phone, readonly: !app.canEdit, dropping, staged: onStage }"
     @keydown="onKey"
     @keyup="onKeyUp"
     @dragover.prevent="dropping = app.canEdit"
@@ -32,6 +32,9 @@
           :dots="el.type === 'sticky' ? (dots.count.get(el.id) ?? 0) : 0"
           :settle="settling.has(el.id)"
         />
+
+        <!-- Only the frame that is shown -->
+        <path v-if="onStage" class="curtain" fill-rule="evenodd" :d="curtain" />
 
         <!-- What the pointer is over -->
         <rect
@@ -361,6 +364,12 @@
           {{ initials(p.name) }}
         </button>
       </div>
+      <div v-if="presenter && !onStage" class="following" role="status">
+        {{ fill(w.frames.presents, { name: presenter.name }) }}
+        <button type="button" data-test="wb-follow-presenter" @click="follow">
+          {{ w.frames.watch }}
+        </button>
+      </div>
       <div v-if="followed" class="following" role="status">
         {{ fill(w.following, { name: followed.name }) }}
         <button type="button" @click="following = null">
@@ -431,16 +440,31 @@
           +
         </button>
       </div>
-      <div v-if="canShare" class="group">
+      <div class="group">
         <button
           type="button"
           class="tool"
-          :title="w.share"
-          :aria-label="w.share"
-          data-test="wb-share"
-          @click="sharePicture"
+          :class="{ on: side === 'frames' }"
+          :title="w.frames.open"
+          :aria-label="w.frames.open"
+          :aria-pressed="side === 'frames'"
+          data-test="wb-open-frames"
+          @click="toggleSide('frames')"
         >
-          <span v-html="ICONS.image" />
+          <span v-html="ICONS.present" />
+        </button>
+        <button
+          v-if="canShare"
+          type="button"
+          class="tool"
+          :class="{ on: side === 'export' }"
+          :title="w.export.title"
+          :aria-label="w.export.title"
+          :aria-pressed="side === 'export'"
+          data-test="wb-open-export"
+          @click="toggleSide('export')"
+        >
+          <span v-html="ICONS.export" />
         </button>
       </div>
       <div class="group">
@@ -451,7 +475,7 @@
           :title="w.outline"
           :aria-label="w.outline"
           :aria-pressed="outlineOpen"
-          @click="outlineOpen = !outlineOpen"
+          @click="toggleSide('outline')"
         >
           <span v-html="ICONS.list" />
         </button>
@@ -638,6 +662,43 @@
       </section>
     </aside>
 
+    <FramesPanel
+      v-if="side === 'frames'"
+      :w="w"
+      :frames="frames"
+      :can-edit="app.canEdit"
+      :around="aroundSelection.length > 0"
+      @close="side = null"
+      @show="showFrame"
+      @rename="renameFrame"
+      @move="moveFrame"
+      @add="addFrame"
+      @present="startPresenting"
+    />
+    <ExportPanel
+      v-if="side === 'export'"
+      :w="w"
+      :frames="frames"
+      :picked="aroundSelection.length"
+      :busy="exporting"
+      :box-of="(what) => partsOf(what)[0].box"
+      @close="side = null"
+      @make="exportPart"
+    />
+    <PresentBar
+      v-if="onStage"
+      :w="w"
+      :presenting="!!showing"
+      :presenter="presenter?.name"
+      :at="stageAt"
+      :count="frames.length"
+      :name="onStage.name"
+      @go="go"
+      @to="goTo"
+      @end="leaveStage"
+      @laser="stageLaser"
+    />
+
     <!-- Shortcuts -->
     <div
       v-if="helpOpen"
@@ -740,6 +801,9 @@ import {
   zBack,
   zFront,
   MAX_DOTS,
+  MAX_FRAMES,
+  MAX_FRAME_NAME,
+  framesOf,
   STICKY_COLORS,
   STICKY_SIZE,
   addPoint,
@@ -757,6 +821,7 @@ import {
   zoomAt,
   type Box,
   type El,
+  type Frame,
   type Section,
   type Sticky,
   type Stroke,
@@ -810,16 +875,15 @@ import {
 } from "./library";
 import { textBelow, type Ready } from "./shapes";
 import ShapesPanel from "./ShapesPanel.vue";
-import {
-  pictureSvg,
-  stickyFont,
-  strokePath,
-  textBox,
-  toPng,
-} from "./draw";
+import { pictureSvg, stickyFont, strokePath, textBox, toPng } from "./draw";
 import { createStore, type Live } from "./store";
 import BoardElement from "./BoardElement.vue";
 import SelectionToolbar from "./SelectionToolbar.vue";
+import ExportPanel from "./ExportPanel.vue";
+import FramesPanel from "./FramesPanel.vue";
+import PresentBar from "./PresentBar.vue";
+import { framePart, made, partOf, type Format } from "./export";
+import { usePresentation } from "./present";
 import PointerLayer, { type Other as Pointer } from "./PointerLayer.vue";
 
 const props = defineProps<{ app: OfficeApp }>();
@@ -1154,8 +1218,7 @@ const canKeep = computed(
     !!team.value?.canEdit &&
     selectedEls.value.some((e) => e.type !== "dot" && !e.locked)
 );
-const over = (t: TooMuch) =>
-  fill(w.kept.over[t.what], { n: t.n, max: t.max });
+const over = (t: TooMuch) => fill(w.kept.over[t.what], { n: t.n, max: t.max });
 
 function startSaving() {
   const own = lifted(selectedLive());
@@ -1199,7 +1262,11 @@ function placeKept(shape: Kept) {
   const c = viewCentre();
   const g = shape.els.length > 1 ? newId("g") : undefined;
   addCopies(
-    shape.els.map((e) => ({ ...e, author: me.userId, ...(g ? { group: g } : {}) })),
+    shape.els.map((e) => ({
+      ...e,
+      author: me.userId,
+      ...(g ? { group: g } : {}),
+    })),
     Math.round(c.x - box.w / 2),
     Math.round(c.y - box.h / 2)
   );
@@ -1221,7 +1288,8 @@ function onDrop(e: DragEvent) {
   dropping.value = false;
   const file = e.dataTransfer?.files[0];
   if (!file || !app.canEdit) return;
-  if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return void addImage(file);
+  if (/^image\/(png|jpeg|gif|webp)$/.test(file.type))
+    return void addImage(file);
   void readFile(file);
 }
 /** Shapes of a library go to the team; without one, or without room, they are
@@ -1499,7 +1567,18 @@ function pasteCopies(src: El[], offset: number) {
 }
 function addCopies(src: El[], dx: number, dy: number) {
   const z = zFront(src.length);
-  const copies = cloneAll(src, dx, dy, newId, () => z.shift()!, me.userId);
+  let order = nextOrder();
+  let room = MAX_FRAMES - frames.value.length;
+  const copies = cloneAll(
+    src.filter((e) => e.type !== "frame" || room-- > 0),
+    dx,
+    dy,
+    newId,
+    () => z.shift()!,
+    me.userId
+  );
+  for (const { el } of copies) if (el.type === "frame") el.order = order++;
+  if (room < 0) showToast(fill(w.frames.many, { max: MAX_FRAMES }));
   if (!copies.length) return;
   void commit(copies.map((c) => put(c.id, c.el))).then(
     () => (selected.value = new Set(copies.map((c) => c.id)))
@@ -1535,12 +1614,7 @@ function onCopy(e: ClipboardEvent) {
   e.preventDefault();
 }
 function onPaste(e: ClipboardEvent) {
-  if (
-    editing.value ||
-    !app.canEdit ||
-    inField(e)
-  )
-    return;
+  if (editing.value || !app.canEdit || inField(e)) return;
   clearTimeout(pasteFallback);
   e.preventDefault();
   const file = [...(e.clipboardData?.files ?? [])].find((f) =>
@@ -1639,9 +1713,7 @@ const proposed = computed(() => {
       shapes: g.nodes.length,
       graph: g,
       at,
-      shown: resolveArrows(
-        made.map((m) => ({ ...m.el, id: m.id }) as Live)
-      ),
+      shown: resolveArrows(made.map((m) => ({ ...m.el, id: m.id }) as Live)),
     };
   }
   return undefined;
@@ -1661,10 +1733,7 @@ function accept() {
   const p = proposed.value;
   if (!p) return;
   const made = elementsOf(p.graph, p.at.x, p.at.y, newId, me.userId);
-  void commit([
-    { op: "del", id: p.id },
-    ...made.map((m) => put(m.id, m.el)),
-  ]);
+  void commit([{ op: "del", id: p.id }, ...made.map((m) => put(m.id, m.el))]);
   selected.value = new Set(
     made.filter((m) => m.el.type === "shape").map((m) => m.id)
   );
@@ -1835,10 +1904,7 @@ function finishEdit() {
 function setText(id: string, text: string) {
   const first = fresh === id;
   fresh = null;
-  void commit(
-    [{ op: "patch", id, fields: { text } }],
-    !first
-  );
+  void commit([{ op: "patch", id, fields: { text } }], !first);
 }
 
 // ---- Making things ------------------------------------------------------
@@ -2093,6 +2159,19 @@ function down(e: PointerEvent) {
       };
       drag = { kind: "shape", x0: p.x, y0: p.y };
       return;
+    case "frame":
+      draft.value = {
+        type: "frame",
+        x: p.x,
+        y: p.y,
+        w: 0,
+        h: 0,
+        z: zTop(),
+        name: "",
+        order: 0,
+      } as El;
+      drag = { kind: "shape", x0: p.x, y0: p.y };
+      return;
     case "rect":
     case "ellipse":
       draft.value = {
@@ -2274,16 +2353,17 @@ function up(e: PointerEvent) {
       moving.value = null;
       guides.value = [];
       if (m) settle(m.ids);
-      app.sendPresence({ drag: null, pv: null });
+      say({ drag: null, pv: null });
       if (!m || (Math.abs(m.dx) < 1 && Math.abs(m.dy) < 1)) return;
       const ids = new Set(m.ids);
-      // A section carries what is in it; a sticky carries its dots.
+      // A section or a frame carries what is in it; a sticky carries its dots.
       for (const id of m.ids) {
         const el = byId.value.get(id);
-        if (el?.type === "section")
+        if (el?.type === "section" || el?.type === "frame")
           for (const o of els.value)
             if (
-              o.type !== "section" &&
+              (o.type !== "section" || el.type === "frame") &&
+              o.id !== id &&
               overlaps(bounds(el), bounds(o)) &&
               insideBox(bounds(el), bounds(o))
             )
@@ -2316,7 +2396,7 @@ function up(e: PointerEvent) {
       preview.value = null;
       guides.value = [];
       if (pv) settle(Object.keys(pv));
-      app.sendPresence({ drag: null, pv: null });
+      say({ drag: null, pv: null });
       if (pv)
         void commit(
           Object.entries(pv).map(
@@ -2342,6 +2422,7 @@ function up(e: PointerEvent) {
             (e) =>
               e.type !== "dot" &&
               e.type !== "section" &&
+              e.type !== "frame" &&
               insideBox(box, bounds(e))
           )
           .map((e) => e.id),
@@ -2377,8 +2458,12 @@ function up(e: PointerEvent) {
       } else {
         const sh = s as El & { w: number; h: number };
         const small = sh.w < 8 && sh.h < 8;
-        const usual =
-          sh.type === "shape" ? shapeSize.value : { w: 120, h: 80 };
+        if (sh.type === "frame") {
+          tool.value = "select";
+          if (small) return void addFrame();
+          return void makeFrame(sh);
+        }
+        const usual = sh.type === "shape" ? shapeSize.value : { w: 120, h: 80 };
         const id = newId(sh.type);
         void commit([
           put(id, {
@@ -2431,7 +2516,9 @@ const insideBox = (outer: Box, inner: Box) =>
 
 function eraseAt(x: number, y: number) {
   const h = hit(
-    liveEls.value.filter((e) => !erasing.has(e.id) && e.type !== "section"),
+    liveEls.value.filter(
+      (e) => !erasing.has(e.id) && !["section", "frame"].includes(e.type)
+    ),
     x,
     y,
     8 / view.value.zoom
@@ -2461,9 +2548,7 @@ const pluses = computed(() => {
       x: p.x * zoom + tx,
       y: p.y * zoom + ty,
     }))
-    .filter(
-      (p) => p.x > left && p.x < size.w - 12 && p.y > 12 && p.y < bottom
-    );
+    .filter((p) => p.x > left && p.x < size.w - 12 && p.y > 12 && p.y < bottom);
 });
 /** Moves the view just enough to show a box. */
 function reveal(b: Box) {
@@ -2584,8 +2669,7 @@ function setKind(kind: ShapeKind, usual?: { w: number; h: number }) {
 /** The chosen shape in the middle of the view, for who has no pointer. */
 function addShapeAtCenter(type = true) {
   const c = toBoard(view.value, size.w / 2, size.h / 2);
-  const usual =
-    tool.value === "shape" ? shapeSize.value : { w: 160, h: 80 };
+  const usual = tool.value === "shape" ? shapeSize.value : { w: 160, h: 80 };
   const id = newId("sh");
   void commit([
     put(id, {
@@ -2717,6 +2801,7 @@ const KEYS: Record<string, Tool> = {
   a: "arrow",
   d: "vote",
   l: "laser",
+  f: "frame",
 };
 function onKey(e: KeyboardEvent) {
   if (editing.value || (inField(e) && e.key !== "Escape")) return;
@@ -2732,7 +2817,7 @@ function onKey(e: KeyboardEvent) {
     return void (e.preventDefault(),
     select(
       els.value
-        .filter((x) => x.type !== "dot" && x.type !== "section")
+        .filter((x) => !["dot", "section", "frame"].includes(x.type))
         .map((x) => x.id)
     ));
   if (mod && k === "d") return void (e.preventDefault(), duplicate());
@@ -2752,6 +2837,11 @@ function onKey(e: KeyboardEvent) {
   if (e.key === "Escape" && shapesOpen.value) {
     e.preventDefault();
     return closeShapes();
+  }
+  if (e.key === "Escape" && side.value) {
+    e.preventDefault();
+    side.value = null;
+    return svg.value?.focus();
   }
   if (e.key === "Escape") {
     if (helpOpen.value || selected.value.size || tool.value !== "select") {
@@ -2823,6 +2913,8 @@ interface Other extends Pointer {
   pv?: Record<string, Record<string, unknown>>;
   drawing?: Stroke | null;
   laser?: [number, number];
+  /** The frame they present. */
+  shows?: string;
 }
 const othersMap = reactive(new Map<string, Other>());
 const others = computed(() =>
@@ -2833,6 +2925,32 @@ const following = ref<string | null>(null);
 const followed = computed(() =>
   people.value.find((p) => p.userId === following.value)
 );
+
+const frames = computed(() => framesOf(els.value));
+const nextOrder = () =>
+  Math.min(100_000, (frames.value.at(-1)?.order ?? -1) + 1);
+const {
+  say,
+  frame: onStage,
+  at: stageAt,
+  mine: showing,
+  presenter,
+  start: startShowing,
+  go,
+  goTo,
+  end: endShowing,
+  follow,
+} = usePresentation({
+  app,
+  frames,
+  others,
+  view,
+  size,
+  busy: () => !!drag || !!editing.value || inPanel(),
+});
+/** Typing in a panel: nothing takes the person away from it. */
+const inPanel = () =>
+  ["TEXTAREA", "INPUT"].includes(document.activeElement?.tagName ?? "");
 
 app.onPeople((list) => {
   people.value = list.filter((p) => p.userId !== me.userId);
@@ -2861,6 +2979,7 @@ app.onPresence((p: AppPresence) => {
     l?: [number, number];
     drag?: Other["drag"] | null;
     pv?: Other["pv"] | null;
+    p?: string | null;
   };
   const o: Other = othersMap.get(p.connId) ?? {
     connId: p.connId,
@@ -2874,6 +2993,7 @@ app.onPresence((p: AppPresence) => {
   if (d.v) o.viewport = d.v;
   if ("s" in d) o.drawing = d.s ?? null;
   if (d.l) o.laser = d.l;
+  if ("p" in d) o.shows = d.p ?? undefined;
   if ("drag" in d) o.drag = d.drag ?? undefined;
   if ("pv" in d) o.pv = d.pv ?? undefined;
   if (o.drag || o.pv) forgetDragLater(p.connId);
@@ -2905,7 +3025,7 @@ function viewport() {
   };
 }
 function sendCursor(x: number, y: number, extra: Record<string, unknown> = {}) {
-  app.sendPresence({
+  say({
     c: [Math.round(x), Math.round(y)],
     v: viewport(),
     ...extra,
@@ -3009,17 +3129,17 @@ function presenceOf(d: Drag | null): Record<string, unknown> {
   return {};
 }
 function sendView() {
-  app.sendPresence({ v: viewport() });
+  say({ v: viewport() });
 }
 function sendDrawing(s: Stroke | null) {
-  app.sendPresence({
+  say({
     s: s ? { ...s, points: s.points.slice(-1200) } : null,
     v: viewport(),
   });
 }
 function laserAt(x: number, y: number) {
   myLaser.value = { x, y, at: Date.now() };
-  app.sendPresence({ l: [Math.round(x), Math.round(y)], v: viewport() });
+  say({ l: [Math.round(x), Math.round(y)], v: viewport() });
 }
 
 // ---- Screen readers: one summary every 10 s ----------------------------
@@ -3085,7 +3205,7 @@ const showHint = computed(
 // ---- Asking Office: cards, a picture ----------------
 const can = (perm: string) => app.context.app.permissions.includes(perm);
 const canMakeCards = computed(() => can("cards:create") && !app.context.guest);
-const canShare = computed(() => can("image:export"));
+const canShare = computed(() => can("image:export") && els.value.length > 0);
 const selectedStickies = computed(() =>
   els.value.filter(
     (e): e is Sticky & { id: string } =>
@@ -3111,21 +3231,138 @@ async function makeCards() {
     if (!cancelled(e)) showToast(w.failed);
   }
 }
-async function sharePicture() {
-  const css = getComputedStyle(document.documentElement);
-  const ink = `hsl(${css.getPropertyValue("--foreground").trim() || "218 39% 14%"})`;
-  const paper = `hsl(${css.getPropertyValue("--background").trim() || "0 0% 100%"})`;
+const exporting = ref(false);
+/** What each choice of the panel holds: one part, or a page a frame. */
+function partsOf(what: string) {
+  const all = liveEls.value as El[];
+  const name = app.context.app.name;
+  if (what === "frames") return frames.value.map((f) => framePart(f, all));
+  const f = frames.value.find((x) => x.id === what);
+  if (f) return [framePart(f, all)];
+  return [partOf(what === "selection" ? aroundSelection.value : all, name)];
+}
+async function exportPart(c: { what: string; format: Format; scale: number }) {
+  if (exporting.value) return;
+  exporting.value = true;
   try {
-    const { svg, w: pw, h: ph } = pictureSvg(liveEls.value as El[], ink, paper);
-    const png = await toPng(svg, pw, ph);
-    const res = await app.action<{ posted?: boolean; downloaded?: boolean }>(
-      "image.export",
-      { png }
-    );
-    showToast(res?.posted ? w.posted : w.downloaded);
+    const parts = partsOf(c.what);
+    const name = c.what === "frames" ? app.context.app.name : parts[0].name;
+    const args = await made(parts, c.format, c.scale, name);
+    const res = await app.action<{ posted?: boolean }>("image.export", args);
+    showToast(res?.posted ? w.export.posted : w.export.downloaded);
+    side.value = null;
   } catch (e) {
-    if (!cancelled(e)) showToast(w.failed);
+    if (cancelled(e)) return;
+    const large = (e as { code?: string })?.code === "app_file_too_large";
+    showToast(large ? w.export.tooLarge : w.export.failed);
+  } finally {
+    exporting.value = false;
   }
+}
+
+// ---- Frames, and showing them ---------------------------------------------
+type SidePanel = "frames" | "export";
+const side = ref<SidePanel | null>(null);
+function toggleSide(which: SidePanel | "outline") {
+  const open = which === "outline" ? outlineOpen.value : side.value === which;
+  outlineOpen.value = which === "outline" && !open;
+  side.value = which === "outline" || open ? null : which;
+}
+/** What is selected and can be shown: not a frame itself. */
+const aroundSelection = computed(() =>
+  selectedLive().filter((e) => e.type !== "frame" && e.type !== "dot")
+);
+async function makeFrame(b: Box) {
+  if (frames.value.length >= MAX_FRAMES)
+    return showToast(fill(w.frames.many, { max: MAX_FRAMES }));
+  const id = newId("fr");
+  void commit([
+    put(id, {
+      type: "frame",
+      x: Math.round(b.x),
+      y: Math.round(b.y),
+      w: Math.round(b.w),
+      h: Math.round(b.h),
+      z: zTop(),
+      name: fill(w.frames.nth, { n: frames.value.length + 1 }),
+      order: nextOrder(),
+      author: me.userId,
+    } as Frame),
+  ]);
+  outlineOpen.value = false;
+  side.value = "frames";
+  await nextTick();
+  const name = document.querySelector<HTMLInputElement>(`[data-frame="${id}"]`);
+  name?.focus();
+  name?.select();
+}
+/** Round what is selected, or what is on the screen. */
+function addFrame() {
+  const PAD = 32;
+  if (aroundSelection.value.length) {
+    const b = unionBox(aroundSelection.value.map((e) => bounds(e)));
+    return makeFrame({
+      x: b.x - PAD,
+      y: b.y - PAD,
+      w: b.w + 2 * PAD,
+      h: b.h + 2 * PAD,
+    });
+  }
+  const left = phone.value ? 16 : 84;
+  const a = toBoard(view.value, left, 72),
+    b = toBoard(view.value, size.w - 16, size.h - (phone.value ? 84 : 16));
+  return makeFrame({ x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y });
+}
+function renameFrame(id: string, to: string) {
+  const name = to.trim().slice(0, MAX_FRAME_NAME);
+  const f = byId.value.get(id) as Frame | undefined;
+  if (f && name && name !== f.name)
+    void commit([{ op: "patch", id, fields: { name } }]);
+}
+function moveFrame(from: number, to: number) {
+  const list = [...frames.value];
+  list.splice(to, 0, ...list.splice(from, 1));
+  announcement.value = fill(w.frames.moved, {
+    name: list[to].name,
+    n: to + 1,
+  });
+  void commit(
+    list.flatMap((f, order) =>
+      f.order === order
+        ? []
+        : [{ op: "patch", id: f.id, fields: { order } } as AppOp]
+    )
+  );
+}
+function showFrame(id: string) {
+  const f = byId.value.get(id);
+  if (!f) return;
+  fitTo([f]);
+  if (app.canEdit) selected.value = new Set([id]);
+}
+/** All of the board but the frame that is shown. */
+const curtain = computed(() => {
+  const f = onStage.value;
+  if (!f) return "";
+  const far = 300_000;
+  return `M${-far} ${-far}H${far}V${far}H${-far}Z M${f.x} ${f.y}h${f.w}v${f.h}h${-f.w}Z`;
+});
+function startPresenting() {
+  side.value = null;
+  selected.value = new Set();
+  tool.value = "select";
+  following.value = null;
+  startShowing();
+}
+async function leaveStage() {
+  endShowing();
+  await nextTick();
+  svg.value?.focus();
+}
+function stageLaser(x: number, y: number) {
+  const p = toBoard(view.value, x, y);
+  myLaser.value = { ...p, at: Date.now() };
+  say({ l: [Math.round(p.x), Math.round(p.y)] });
 }
 
 // ---- Drawing helpers ----
