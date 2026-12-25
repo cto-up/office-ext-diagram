@@ -252,3 +252,64 @@ test("the outline says what follows each shape, and adds the next", async ({
   await expect.poll(() => drawn(page)).toContain("Step > Ship");
   expect(await covered(page)).toEqual([]);
 });
+
+/** The browser gives a page no clipboard here: the event it would send. */
+const paste = (f: FrameLocator, text: string) =>
+  board(f).evaluate((svg, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    svg.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })
+    );
+  }, text);
+
+test("a pasted Mermaid flowchart becomes shapes, and one Undo removes them", async ({
+  page,
+}) => {
+  const f = await open(page);
+  await paste(f, "flowchart LR\nA[Ask] --> B{Clear?}\nB -- yes --> C[Answer]\nB -- no --> A");
+  await expect.poll(() => drawn(page)).toEqual(
+    ["Answer", "Ask"].map((t) => `Clear? > ${t}`).concat("Ask > Clear?").sort()
+  );
+  expect(await covered(page)).toEqual([]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await stored(page)).length).toBe(0);
+});
+
+test("Mermaid that is not read stays, whole, as text", async ({ page }) => {
+  const f = await open(page);
+  const long = `erDiagram\n${"A ||--o{ B : has\n".repeat(40)}`.trim();
+  await paste(f, long);
+  await expect(f.getByRole("alert")).toContainText("flowchart, sequenceDiagram");
+  await expect.poll(async () => (await stored(page)).map((e) => e.text)).toEqual([long]);
+  await paste(f, "x".repeat(2001));
+  await expect(f.getByRole("alert")).toContainText("2001");
+  expect(await stored(page)).toHaveLength(1);
+});
+
+test("what an AI agent suggests is on the board once a person keeps it", async ({
+  page,
+}) => {
+  const suggestion = {
+    type: "suggestion",
+    title: "How an order is handled",
+    nodes: [
+      { id: "a", text: "Order" },
+      { id: "b", text: "Pack", shape: "diamond" },
+    ],
+    links: [{ from: "a", to: "b" }],
+  };
+  const f = await open(page, { s: suggestion });
+  const card = f.locator('[data-test="wb-proposal"]');
+  await expect(card).toContainText("How an order is handled");
+  await expect(f.locator('[data-test="wb-proposed"] .shape-text')).toHaveCount(2);
+  await card.getByRole("button", { name: "Keep it" }).click();
+  await expect.poll(() => drawn(page)).toEqual(["Order > Pack"]);
+  await expect(card).toHaveCount(0);
+
+  // Undo brings the suggestion back; it can then be removed.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Remove it" }).click();
+  await expect.poll(async () => (await stored(page)).length).toBe(0);
+});

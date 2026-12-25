@@ -40,7 +40,9 @@ it("the boards made before hold one element of each type", () => {
   const types = ["1.4.0", "1.9.0"].flatMap((v) =>
     Object.values(made(v)).map((e) => e.type)
   );
-  expect(new Set(types)).toEqual(new Set(Object.keys(manifest.elements)));
+  // A suggestion is not drawn until a person keeps it.
+  const drawn = Object.keys(manifest.elements).filter((t) => t !== "suggestion");
+  expect(new Set(types)).toEqual(new Set(drawn));
 });
 
 it("the starters that meeting kinds name are there", () => {

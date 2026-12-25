@@ -5,7 +5,7 @@
  */
 import { computed, ref, shallowRef, triggerRef } from "vue";
 import type { OfficeApp } from "office-app-sdk";
-import { byZ, type El } from "./board";
+import { byZ, type El, type Suggestion } from "./board";
 
 export type Live = El & { id: string };
 
@@ -39,12 +39,21 @@ export function createStore(app: OfficeApp) {
   /** Every element, bottom first. */
   const list = computed(() => {
     void rev.value;
-    return [...map.value.values()].sort(byZ);
+    return [...map.value.values()]
+      .filter((e) => (e.type as string) !== "suggestion")
+      .sort(byZ);
+  });
+  /** What AI agents propose: not on the board until a person keeps it. */
+  const suggestions = computed(() => {
+    void rev.value;
+    return [...map.value.values()].filter(
+      (e): e is never => (e.type as string) === "suggestion"
+    ) as unknown as (Suggestion & { id: string })[];
   });
   const get = (id: string) => map.value.get(id);
 
   load();
-  return { map, list, get, load, sync, rev };
+  return { map, list, suggestions, get, load, sync, rev };
 }
 
 export type Store = ReturnType<typeof createStore>;

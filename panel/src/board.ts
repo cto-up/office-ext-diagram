@@ -131,6 +131,14 @@ export interface Dot extends Base {
   type: "dot";
   target: string;
 }
+/** A diagram an AI agent proposes, without positions: a person keeps it or not. */
+export interface Suggestion extends AppElement {
+  type: "suggestion";
+  title?: string;
+  direction?: Side;
+  nodes: { id: string; text: string; shape?: ShapeKind }[];
+  links: { from: string; to: string; text?: string }[];
+}
 export type El =
   | Stroke
   | Sticky
@@ -398,6 +406,9 @@ export function dotsOf(els: El[], me: string) {
   }
   return { count, mine };
 }
+
+/** The longest text an element takes (the manifest's). */
+export const maxText = (type: string) => (type === "text" ? 2000 : 500);
 
 /** What the outline lists: a shape too, with or without its text. */
 export type Written = Sticky | TextEl | Shape | ShapeEl;

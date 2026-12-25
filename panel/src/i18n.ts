@@ -113,6 +113,23 @@ const en = {
     end: "End of the line",
     heads: { none: "nothing", arrow: "arrow", dot: "dot" },
   },
+  pasteTooLong: "This text has {n} characters; a board takes {max} at once. Paste it in parts.",
+  mermaid: {
+    read: "Diagram added: {n} shapes",
+    notRead: "Kept as text. These kinds of Mermaid become shapes: {kinds}.",
+    tooLarge: {
+      nodes: "This diagram has {n} shapes; {max} at most can be pasted. Paste a part of it.",
+      links: "This diagram has {n} arrows; {max} at most can be pasted. Paste a part of it.",
+      text: "A text in this diagram has {n} characters; {max} at most. Shorten it, then paste again.",
+    },
+  },
+  proposal: {
+    title: "An AI agent suggests a diagram",
+    size: "{n} shapes, not on the board yet",
+    show: "Show it",
+    accept: "Keep it",
+    decline: "Remove it",
+  },
   starters: {
     title: "Or start from",
     more: "More",
@@ -165,6 +182,7 @@ const en = {
     ["Arrows", "Nudge the selection"],
     ["Ctrl+Z, Ctrl+Shift+Z", "Undo, redo your own changes"],
     ["Ctrl+D", "Duplicate the selection"],
+    ["Ctrl+V", "Paste: an image, a text, or a diagram in Mermaid"],
     ["Esc", "Stop editing, clear the selection"],
   ] as [string, string][],
 };
@@ -287,6 +305,23 @@ const fr: Words = {
     end: "Fin de la ligne",
     heads: { none: "rien", arrow: "flèche", dot: "point" },
   },
+  pasteTooLong: "Ce texte a {n} caractères ; un tableau en prend {max} à la fois. Collez-le en plusieurs parties.",
+  mermaid: {
+    read: "Diagramme ajouté : {n} formes",
+    notRead: "Gardé comme texte. Ces types de Mermaid deviennent des formes : {kinds}.",
+    tooLarge: {
+      nodes: "Ce diagramme a {n} formes ; on peut en coller {max} au plus. Collez-en une partie.",
+      links: "Ce diagramme a {n} flèches ; on peut en coller {max} au plus. Collez-en une partie.",
+      text: "Un texte de ce diagramme a {n} caractères ; {max} au plus. Raccourcissez-le, puis collez à nouveau.",
+    },
+  },
+  proposal: {
+    title: "Un agent IA propose un diagramme",
+    size: "{n} formes, pas encore sur le tableau",
+    show: "Le voir",
+    accept: "Le garder",
+    decline: "L'enlever",
+  },
   starters: {
     title: "Ou partez d'un modèle",
     more: "Plus",
@@ -339,6 +374,7 @@ const fr: Words = {
     ["Flèches", "Décaler la sélection"],
     ["Ctrl+Z, Ctrl+Maj+Z", "Annuler, rétablir vos changements"],
     ["Ctrl+D", "Dupliquer la sélection"],
+    ["Ctrl+V", "Coller : une image, un texte, ou un diagramme en Mermaid"],
     ["Échap", "Arrêter d'écrire, désélectionner"],
   ],
 };

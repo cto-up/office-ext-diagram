@@ -223,3 +223,15 @@ kbd { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; p
 .starters button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
 .phone .starters button { pointer-events: auto; min-height: 44px; }
 .outline .then { margin: 2px 0 0; }
+
+/* What an AI agent proposes */
+.proposed { opacity: 0.45; pointer-events: none; }
+.proposal {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; width: max-content; max-width: min(640px, calc(100% - 24px));
+  padding: 10px 12px; border-radius: 12px; background: hsl(var(--card)); box-shadow: 0 4px 16px rgb(0 0 0 / 0.14), 0 0 0 1px hsl(var(--border)); font-size: 14px;
+}
+.proposal p { flex: 1 1 200px; margin: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.proposal .quiet { min-height: 36px; padding: 0 12px; border: 1px solid hsl(var(--border)); border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.proposal .quiet:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+.phone .proposal { bottom: 72px; }
+.phone .proposal button { min-height: 44px; }

@@ -176,8 +176,46 @@
             :opacity="p.drawing.tool === 'highlighter' ? 0.35 : 0.8"
           />
         </template>
+        <g v-if="proposed" class="proposed" data-test="wb-proposed">
+          <BoardElement
+            v-for="p in proposed.shown"
+            :key="p.id"
+            :el="p"
+            :editing="false"
+            :dots="0"
+            :settle="false"
+          />
+        </g>
       </g>
     </svg>
+
+    <!-- What an AI agent proposes: kept or not by a person -->
+    <div
+      v-if="proposed"
+      class="proposal"
+      role="group"
+      :aria-label="w.proposal.title"
+      data-test="wb-proposal"
+    >
+      <p>
+        <strong>{{ w.proposal.title }}</strong>
+        <span v-if="proposed.title">{{ proposed.title }}</span>
+        <span class="muted">{{
+          fill(w.proposal.size, { n: proposed.shapes })
+        }}</span>
+      </p>
+      <button type="button" class="quiet" @click="showProposal">
+        {{ w.proposal.show }}
+      </button>
+      <template v-if="app.canEdit">
+        <button type="button" class="quiet" @click="decline">
+          {{ w.proposal.decline }}
+        </button>
+        <button type="button" class="act" @click="accept">
+          {{ w.proposal.accept }}
+        </button>
+      </template>
+    </div>
 
     <!-- Other people's pointers and laser dots, with their own clock -->
     <PointerLayer :others="others" :view="view" :mine="myLaser" />
@@ -192,7 +230,7 @@
       :style="editorStyle"
       :placeholder="w.stickyPlaceholder"
       :aria-label="w.stickyPlaceholder"
-      maxlength="500"
+      :maxlength="maxText(editingEl.type)"
       @blur="finishEdit"
       @keydown.esc.prevent.stop="finishEdit"
       @keydown.enter.exact.prevent="
@@ -553,7 +591,7 @@
               :value="drafts[it.id] ?? it.text ?? ''"
               :readonly="!app.canEdit"
               rows="2"
-              maxlength="500"
+              :maxlength="maxText(it.type)"
               :style="{
                 borderColor: it.type === 'sticky' ? it.color : undefined,
               }"
@@ -656,6 +694,7 @@ import {
   HANDLES,
   INK_COLORS,
   TEXT_MAX_W,
+  maxText,
   measureText,
   cloneAll,
   fitImage,
@@ -717,6 +756,14 @@ import {
   type Written,
 } from "./board";
 import { fill, words } from "./i18n";
+import {
+  GraphTooLarge,
+  checkSize,
+  elementsOf,
+  sound,
+  type Graph,
+} from "./graph";
+import { READ_KINDS, mermaidKind, readMermaid } from "./mermaid";
 import {
   inOrder,
   isNode,
@@ -952,11 +999,14 @@ function measure() {
   phone.value = r.width < 640;
 }
 function fitAll() {
+  fitTo(els.value);
+}
+function fitTo(list: El[]) {
   // Beside the tools, or between them on a phone.
   const left = phone.value || !app.canEdit ? 0 : 72,
     above = phone.value ? 56 : 0,
     below = phone.value && app.canEdit ? 72 : 0;
-  const v = fit(els.value, size.w - left, size.h - above - below);
+  const v = fit(list, size.w - left, size.h - above - below);
   view.value = { ...v, tx: v.tx + left, ty: v.ty + above };
 }
 function zoomBy(f: number) {
@@ -1292,15 +1342,129 @@ function onPaste(e: ClipboardEvent) {
   if (file) return void addImage(file);
   const text = e.clipboardData?.getData("text/plain") ?? "";
   if (clip.length && (!text || text === clipText)) return pasteClip();
-  if (text.trim()) {
-    const c = viewCentre();
-    void addSticky(
-      c.x - STICKY_SIZE / 2,
-      c.y - STICKY_SIZE / 2,
-      false,
-      text.trim().slice(0, 500)
-    );
+  if (!text.trim()) return;
+  const kind = mermaidKind(text);
+  if (kind && pasteMermaid(text)) return;
+  if (pasteWords(text.trim()) && kind)
+    showToast(fill(w.mermaid.notRead, { kinds: READ_KINDS.join(", ") }));
+}
+/** A note, or a text when it is too long for one. Never cut. */
+function pasteWords(text: string): boolean {
+  const c = viewCentre();
+  const n = text.length;
+  if (n > maxText("text")) {
+    showToast(fill(w.pasteTooLong, { n, max: maxText("text") }));
+    return false;
   }
+  if (n <= maxText("sticky"))
+    void addSticky(c.x - STICKY_SIZE / 2, c.y - STICKY_SIZE / 2, false, text);
+  else {
+    const id = newId("tx");
+    void commit([
+      put(id, {
+        type: "text",
+        x: Math.round(c.x - 250),
+        y: Math.round(c.y - 100),
+        w: 500,
+        z: zTop(),
+        text,
+        size: 16,
+        color: color.value,
+        author: me.userId,
+      } as TextEl),
+    ]);
+    justMade(id);
+  }
+  return true;
+}
+/** Shapes and arrows for a Mermaid text; false when it is not read. */
+function pasteMermaid(text: string): boolean {
+  let g: Graph;
+  try {
+    g = readMermaid(text);
+    if (!g.nodes.length) return false;
+    checkSize(g);
+  } catch (e) {
+    if (!(e instanceof GraphTooLarge)) return false;
+    showToast(tooLarge(e));
+    return true;
+  }
+  const at = beside(g);
+  const made = elementsOf(g, at.x, at.y, newId, me.userId);
+  void commit(made.map((m) => put(m.id, m.el)));
+  selected.value = new Set(
+    made.filter((m) => m.el.type === "shape").map((m) => m.id)
+  );
+  tool.value = "select";
+  svg.value?.focus();
+  fitAll();
+  announcement.value = fill(w.mermaid.read, { n: g.nodes.length });
+  return true;
+}
+const tooLarge = (e: GraphTooLarge) =>
+  fill(w.mermaid.tooLarge[e.what], { n: e.size, max: e.limit });
+/** The middle of the place for a diagram: right of what is there. */
+function beside(g: Graph): { x: number; y: number } {
+  if (!els.value.length) return viewCentre();
+  const all = unionBox(liveEls.value.map((e) => bounds(e)));
+  const own = unionBox(
+    elementsOf(g, 0, 0, (p) => p, "")
+      .filter((m) => m.el.type !== "arrow")
+      .map((m) => bounds(m.el))
+  );
+  return { x: all.x + all.w + 120 + own.w / 2, y: all.y + all.h / 2 };
+}
+
+// ---- What an AI agent proposes ------------------------------------------
+const proposed = computed(() => {
+  for (const s of store.suggestions.value) {
+    const g = sound({ ...s, line: "elbow" });
+    if (!g.nodes.length) continue;
+    const at = beside(g);
+    let n = 0;
+    const made = elementsOf(g, at.x, at.y, (p) => `${p}-${n++}`, "");
+    return {
+      id: s.id,
+      title: s.title,
+      shapes: g.nodes.length,
+      graph: g,
+      at,
+      shown: resolveArrows(
+        made.map((m) => ({ ...m.el, id: m.id }) as Live)
+      ),
+    };
+  }
+  return undefined;
+});
+watch(
+  () => proposed.value?.id,
+  (id) => {
+    if (id) announcement.value = w.proposal.title;
+  },
+  { flush: "post" }
+);
+function showProposal() {
+  const all = proposed.value?.shown;
+  if (all) fitTo(all);
+}
+function accept() {
+  const p = proposed.value;
+  if (!p) return;
+  const made = elementsOf(p.graph, p.at.x, p.at.y, newId, me.userId);
+  void commit([
+    { op: "del", id: p.id },
+    ...made.map((m) => put(m.id, m.el)),
+  ]);
+  selected.value = new Set(
+    made.filter((m) => m.el.type === "shape").map((m) => m.id)
+  );
+  tool.value = "select";
+  svg.value?.focus();
+}
+function decline() {
+  const p = proposed.value;
+  if (p) void commit([{ op: "del", id: p.id }]);
+  svg.value?.focus();
 }
 function viewCentre() {
   const z = view.value.zoom;
@@ -1462,7 +1626,7 @@ function setText(id: string, text: string) {
   const first = fresh === id;
   fresh = null;
   void commit(
-    [{ op: "patch", id, fields: { text: text.slice(0, 500) } }],
+    [{ op: "patch", id, fields: { text } }],
     !first
   );
 }
