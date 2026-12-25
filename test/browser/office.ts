@@ -36,6 +36,8 @@ declare global {
     };
     actions: { name: string; args: unknown; who: string }[];
     ACTION_ANSWER: unknown;
+    /** The text of a page that the board is made of. */
+    SOURCE?: { kind: "mermaid"; text: string };
     /** What the board's team keeps; null for a board of no team. */
     TEAM: { name: string; elements: Record<string, any>; version: number } | null;
   }
@@ -79,6 +81,7 @@ function answer(me: Seat, { method, params }: Request): unknown {
         version: server.version,
         canEdit: person.canEdit,
         elements: server.elements,
+        source: window.SOURCE,
       };
     case "apply": {
       if (!person.canEdit) throw new Error("app_read_only");

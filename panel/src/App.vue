@@ -1624,6 +1624,10 @@ function onPaste(e: ClipboardEvent) {
   const text = e.clipboardData?.getData("text/plain") ?? "";
   if (clip.length && (!text || text === clipText)) return pasteClip();
   if (!text.trim()) return;
+  addWords(text);
+}
+/** Shapes for a Mermaid text that is read, its words for any other. */
+function addWords(text: string) {
   const kind = mermaidKind(text);
   if (kind && pasteMermaid(text)) return;
   if (pasteWords(text.trim()) && kind)
@@ -3394,6 +3398,9 @@ onMounted(() => {
   if (app.context.surface !== "card_panel") svg.value?.focus();
   document.addEventListener("copy", onCopy);
   document.addEventListener("paste", onPaste);
+  // A page's diagram written as text, turned into this board.
+  const { source } = app.context;
+  if (source && app.canEdit && !els.value.length) addWords(source.text);
 });
 onBeforeUnmount(() => {
   document.removeEventListener("copy", onCopy);

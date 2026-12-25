@@ -315,3 +315,12 @@ test("what an AI agent suggests is on the board once a person keeps it", async (
   await card.getByRole("button", { name: "Remove it" }).click();
   await expect.poll(async () => (await stored(page)).length).toBe(0);
 });
+
+test("a page's diagram written as text becomes shapes when its board opens", async ({
+  page,
+}) => {
+  await page.setContent(
+    await officePage([ana], {}, undefined, "flowchart LR\n  a[Order] --> b{Paid?}")
+  );
+  await expect.poll(() => drawn(page)).toEqual(["Order > Paid?"]);
+});
