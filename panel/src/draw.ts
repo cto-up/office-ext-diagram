@@ -7,8 +7,11 @@ import {
   labelBox,
   localBox,
   pairs,
+  route,
+  type Arrow,
   type Dash,
   type El,
+  type Head,
   type Stroke,
 } from "./board";
 
@@ -49,16 +52,30 @@ function computeStrokePath(s: Stroke): string {
   return d.join(" ") + " Z";
 }
 
-export function arrowHead(a: {
-  x: number;
-  y: number;
-  points: number[];
-}): string {
-  const [x0, y0, x1, y1] = a.points;
-  const ang = Math.atan2(y1 - y0, x1 - x0);
+/** The path of an elbow or a curved arrow. */
+export function arrowPath(a: Arrow): string {
+  const r = route(a);
+  const p = r.map(([x, y]) => `${x} ${y}`);
+  if (a.line !== "curved") return `M${p.join(" L")}`;
+  return `M${p[0]} ${r.length === 4 ? "C" : "Q"}${p.slice(1).join(" ")}`;
+}
+/** What an arrow has at an end. */
+export const headOf = (a: Arrow, end: "start" | "end"): Head =>
+  a[end] ?? (end === "end" ? "arrow" : "none");
+/** Where an end is. */
+export const tip = (a: Arrow, end: "start" | "end") =>
+  route(a).at(end === "end" ? -1 : 0)!;
+export const dotSize = (a: Arrow) => (a.width ?? 3) + 3;
+
+export function arrowHead(a: Arrow, end: "start" | "end" = "end"): string {
+  const r = route(a);
+  if (end === "start") r.reverse();
+  const [ex, ey] = r[r.length - 1];
+  // The last corner that is not the end itself gives the way it points.
+  const [bx, by] =
+    r.slice(0, -1).findLast(([x, y]) => x !== ex || y !== ey) ?? r[0];
+  const ang = Math.atan2(ey - by, ex - bx);
   const l = 16;
-  const ex = a.x + x1,
-    ey = a.y + y1;
   const p = (da: number) =>
     `${ex - l * Math.cos(ang + da)},${ey - l * Math.sin(ang + da)}`;
   return `${p(0.45)} ${ex},${ey} ${p(-0.45)}`;
@@ -156,7 +173,11 @@ export function pictureSvg(
         break;
       case "arrow":
         parts.push(
-          `<g ${lineAttrs(e)} fill="none"><line x1="${e.x + e.points[0]}" y1="${e.y + e.points[1]}" x2="${e.x + e.points[2]}" y2="${e.y + e.points[3]}"/><polyline points="${arrowHead(e)}" stroke-dasharray="none" stroke-linejoin="round"/></g>`
+          `<g ${lineAttrs(e)} fill="none">${
+            !e.line || e.line === "straight"
+              ? `<line x1="${e.x + e.points[0]}" y1="${e.y + e.points[1]}" x2="${e.x + e.points[2]}" y2="${e.y + e.points[3]}"/>`
+              : `<path d="${arrowPath(e)}" stroke-linejoin="round"/>`
+          }${(["start", "end"] as const).map((at) => headSvg(e, at)).join("")}</g>`
         );
         break;
       case "sticky": {
@@ -239,6 +260,15 @@ export function stickyFont(el: { w: number; text: string }): number {
       n < 30 ? base : n < 80 ? base * 0.75 : n < 160 ? base * 0.6 : base * 0.48
     )
   );
+}
+
+function headSvg(a: Arrow, end: "start" | "end"): string {
+  const head = headOf(a, end);
+  if (head === "none") return "";
+  const [x, y] = tip(a, end);
+  return head === "dot"
+    ? `<circle cx="${x}" cy="${y}" r="${dotSize(a)}" fill="${a.color}" stroke="none"/>`
+    : `<polyline points="${arrowHead(a, end)}" stroke-dasharray="none" stroke-linejoin="round"/>`;
 }
 
 /** The line attributes of a shape or an arrow in a picture. */

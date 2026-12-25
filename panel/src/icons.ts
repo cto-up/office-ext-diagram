@@ -91,6 +91,17 @@ export const ICONS = {
   shape: svg(
     '<path d="M8.3 10a.7.7 0 0 1-.6-1.1l3.6-6.3a.7.7 0 0 1 1.3 0l3.6 6.3a.7.7 0 0 1-.6 1.1z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/>'
   ),
+  line_straight: svg('<path d="M4 20 20 4"/>'),
+  line_elbow: svg('<path d="M4 18h8V6h8"/>'),
+  line_curved: svg('<path d="M4 18c12 0 4-12 16-12"/>'),
+  head_none: svg('<path d="M4 12h16"/>'),
+  head_arrow: svg('<path d="M4 12h16"/><path d="m14 6 6 6-6 6"/>'),
+  head_dot: svg(
+    '<path d="M4 12h12"/><circle cx="17" cy="12" r="3" fill="currentColor"/>'
+  ),
+  tidy: svg(
+    '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>'
+  ),
   lock: svg(
     '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
   ),

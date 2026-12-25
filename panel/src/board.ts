@@ -33,6 +33,9 @@ export interface Base extends AppElement {
   locked?: boolean;
 }
 export type Dash = "solid" | "dashed" | "dotted";
+/** The way an arrow takes, and what is at each of its ends. */
+export type Line = "straight" | "elbow" | "curved";
+export type Head = "none" | "arrow" | "dot";
 export type Align = "left" | "center" | "right";
 export interface Stroke extends Base {
   type: "stroke";
@@ -112,6 +115,10 @@ export interface Arrow extends Base {
   to?: string;
   fromSide?: Side | "auto";
   toSide?: Side | "auto";
+  line?: Line;
+  /** Without them: nothing where it starts, an arrow where it ends. */
+  start?: Head;
+  end?: Head;
 }
 export type Side = "top" | "right" | "bottom" | "left";
 export interface Section extends Base {
@@ -302,6 +309,10 @@ export function hit(
       if (nearStroke(el, x, y, el.width / 2 + tolerance)) return el;
       continue;
     }
+    if (el.type === "arrow") {
+      if (nearArrow(el, x, y, (el.width ?? 3) / 2 + tolerance)) return el;
+      continue;
+    }
     const b = localBox(el);
     if (
       inside(
@@ -388,16 +399,18 @@ export function dotsOf(els: El[], me: string) {
   return { count, mine };
 }
 
-/** readingOrder is how the outline lists text: sections, then the stickies
- * and texts in each from top to bottom, left to right; the rest after. */
+/** What the outline lists: a shape too, with or without its text. */
+export type Written = Sticky | TextEl | Shape | ShapeEl;
+/** readingOrder is how the outline lists text: sections, then the stickies,
+ * texts and shapes in each from top to bottom, left to right; the rest after. */
 export function readingOrder(
   els: El[]
-): { section?: Section; items: (Sticky | TextEl)[] }[] {
+): { section?: Section; items: Written[] }[] {
   const sections = els
     .filter((e): e is Section => e.type === "section")
     .sort((a, b) => a.y - b.y || a.x - b.x);
-  const texts = els.filter(
-    (e): e is Sticky | TextEl => e.type === "sticky" || e.type === "text"
+  const texts = els.filter((e): e is Written =>
+    ["sticky", "text", "rect", "ellipse", "shape"].includes(e.type)
   );
   const order = (a: Base, b: Base) => a.y - b.y || a.x - b.x;
   const used = new Set<string>();
@@ -456,14 +469,23 @@ export function dashArray(
 }
 
 /** The style fields an element type takes (the manifest's). */
-export type StyleField = "color" | "fill" | "width" | "dash" | "size" | "align";
+export type StyleField =
+  | "color"
+  | "fill"
+  | "width"
+  | "dash"
+  | "size"
+  | "align"
+  | "line"
+  | "start"
+  | "end";
 const STYLE: Record<string, StyleField[]> = {
   sticky: ["color", "size", "align"],
   text: ["color", "size", "align"],
   rect: ["color", "fill", "width", "dash", "size", "align"],
   ellipse: ["color", "fill", "width", "dash", "size", "align"],
   shape: ["color", "fill", "width", "dash", "size", "align"],
-  arrow: ["color", "width", "dash", "size"],
+  arrow: ["color", "width", "dash", "size", "line", "start", "end"],
   stroke: ["color"],
   section: ["color"],
 };
@@ -628,15 +650,73 @@ export const turns = (type: string) =>
 export const takesText = (type: string) =>
   ["sticky", "text", "rect", "ellipse", "shape", "arrow"].includes(type);
 
-/** The box an arrow's label sits in: centred on the arrow's middle. */
-export function labelBox(a: {
-  x: number;
-  y: number;
+type Way = Pick<Arrow, "x" | "y" | "line" | "fromSide" | "toSide"> & {
   points: number[];
-  size?: number;
-}): Box {
-  const mx = a.x + (a.points[0] + a.points[2]) / 2,
+};
+/** Whether an arrow leaves (or arrives) across rather than down. */
+function goesAcross(a: Way, side: Side | "auto" | undefined): boolean {
+  if (side && side !== "auto") return side === "left" || side === "right";
+  const [x0, y0, x1, y1] = a.points;
+  return Math.abs(x1 - x0) >= Math.abs(y1 - y0);
+}
+/** The corners of an arrow's way, from its start to its end, as [x, y]; a
+ * curved one bends towards those between. */
+export function route(a: Way): [number, number][] {
+  const [x0, y0, x1, y1] = a.points;
+  const p = (x: number, y: number): [number, number] => [a.x + x, a.y + y];
+  if (!a.line || a.line === "straight") return [p(x0, y0), p(x1, y1)];
+  const out = goesAcross(a, a.fromSide),
+    into = goesAcross(a, a.toSide);
+  const mx = Math.round((x0 + x1) / 2),
+    my = Math.round((y0 + y1) / 2);
+  const between =
+    out && into
+      ? [p(mx, y0), p(mx, y1)]
+      : !out && !into
+        ? [p(x0, my), p(x1, my)]
+        : out
+          ? [p(x1, y0)]
+          : [p(x0, y1)];
+  return [p(x0, y0), ...between, p(x1, y1)];
+}
+/** Points along an arrow, its curve included. */
+function along(a: Way): [number, number][] {
+  const r = route(a);
+  if (a.line !== "curved") return r;
+  const [s, c1, c2 = c1, e] = r.length === 4 ? r : [r[0], r[1], r[1], r[2]];
+  return Array.from({ length: 17 }, (_, i) => {
+    const t = i / 16,
+      u = 1 - t;
+    const at = (k: 0 | 1) =>
+      u ** 3 * s[k] +
+      3 * u * u * t * c1[k] +
+      3 * u * t * t * c2[k] +
+      t ** 3 * e[k];
+    return [at(0), at(1)];
+  });
+}
+function nearArrow(a: Arrow, x: number, y: number, r: number): boolean {
+  const b = labelBox(a);
+  if (a.text && inside(b, x, y)) return true;
+  const way = along(a);
+  return way.slice(1).some(([x2, y2], i) => {
+    const [x1, y1] = way[i];
+    const dx = x2 - x1,
+      dy = y2 - y1;
+    const t = Math.max(
+      0,
+      Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1))
+    );
+    return Math.hypot(x - x1 - t * dx, y - y1 - t * dy) <= r;
+  });
+}
+
+/** The box an arrow's label sits in: centred on the arrow's middle. */
+export function labelBox(a: Way & { size?: number }): Box {
+  let mx = a.x + (a.points[0] + a.points[2]) / 2,
     my = a.y + (a.points[1] + a.points[3]) / 2;
+  if (a.line === "elbow" && route(a).length === 3) [mx, my] = route(a)[1];
+  if (a.line === "curved") [mx, my] = along(a)[8];
   const size = a.size ?? 18;
   return { x: mx - 90, y: my - size, w: 180, h: size * 2 };
 }

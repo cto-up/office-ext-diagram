@@ -54,17 +54,34 @@
         stroke-linejoin="round"
       />
       <g v-else-if="el.type === 'arrow'" v-bind="line(el)" fill="none">
+        <path
+          v-if="el.line && el.line !== 'straight'"
+          :d="arrowPath(el)"
+          stroke-linejoin="round"
+        />
         <line
+          v-else
           :x1="el.x + el.points[0]"
           :y1="el.y + el.points[1]"
           :x2="el.x + el.points[2]"
           :y2="el.y + el.points[3]"
         />
-        <polyline
-          :points="arrowHead(el)"
-          stroke-dasharray="none"
-          stroke-linejoin="round"
-        />
+        <template v-for="end in ['start', 'end'] as const" :key="end">
+          <polyline
+            v-if="headOf(el, end) === 'arrow'"
+            :points="arrowHead(el, end)"
+            stroke-dasharray="none"
+            stroke-linejoin="round"
+          />
+          <circle
+            v-else-if="headOf(el, end) === 'dot'"
+            :cx="tip(el, end)[0]"
+            :cy="tip(el, end)[1]"
+            :r="dotSize(el)"
+            :fill="el.color"
+            stroke="none"
+          />
+        </template>
       </g>
       <g v-else-if="el.type === 'sticky'" class="sticky">
         <rect
@@ -172,6 +189,10 @@ import {
 } from "./board";
 import {
   arrowHead,
+  arrowPath,
+  dotSize,
+  headOf,
+  tip,
   shapePath,
   stickyFont,
   strokePath,

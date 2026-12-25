@@ -1,13 +1,13 @@
 # Diagram
 
-An extension of Office: draw together, in a meeting, on a card or in a notebook page. It ships with Office, and it is made as anybody's extension is: a panel, no service.
+An extension of Office: draw together, in a meeting, on a card or in a notebook page. Tab adds the next step of a process, and one button tidies it up. It ships with Office, and it is made as anybody's extension is: a panel, no service.
 
 | File | Holds |
 | --- | --- |
 | `extension.json` | What the extension is |
 | `panel/` | The panel, in Vue, on [`office-app-sdk`](https://www.npmjs.com/package/office-app-sdk) |
 | `apps/whiteboard/` | The panel as Office takes it: `manifest.json`, and `index.html`, which `npm run build` writes |
-| `test/made-with-1.4.0.*` | A board made with 1.4.0, and the picture 1.4.0 drew of it |
+| `test/made-with-*` | A board made with that version of the panel, and the picture it drew |
 | `test/browser/` | Two people on one board, with a small stand-in for Office (`office.ts`) |
 
 > Note: it was called Whiteboard. Its id, its prefix and the key of its app keep that name, because boards hold them.
@@ -17,7 +17,7 @@ An extension of Office: draw together, in a meeting, on a card or in a notebook 
 1. Run `npm install`, then `npm test`.
    Check: the tests pass, and `apps/whiteboard/index.html` is written.
 2. Run `npx playwright install chromium webkit`, once, then `npm run test:browser`.
-   Check: 44 tests pass, half in each browser.
+   Check: every test passes, in both browsers.
 3. In a test organization of an Office, remove **Diagram** in **Organization › Extensions**. Then run `npm run dev`, give the address of that Office, and select **Allow** in the browser.
    Check: Diagram is installed from your copy. Ctrl+C removes it.
 

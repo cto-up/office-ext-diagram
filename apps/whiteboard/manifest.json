@@ -1,6 +1,6 @@
 {
  "key": "whiteboard",
- "version": "1.8.0",
+ "version": "1.9.0",
  "name": {
   "en": "Diagram",
   "fr": "Diagramme"
@@ -551,6 +551,27 @@
     },
     "locked": {
      "type": "boolean"
+    },
+    "line": {
+     "enum": [
+      "straight",
+      "elbow",
+      "curved"
+     ]
+    },
+    "start": {
+     "enum": [
+      "none",
+      "arrow",
+      "dot"
+     ]
+    },
+    "end": {
+     "enum": [
+      "none",
+      "arrow",
+      "dot"
+     ]
     }
    }
   },

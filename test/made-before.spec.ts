@@ -7,24 +7,26 @@ import { describe, expect, it } from "vitest";
 import manifest from "../apps/whiteboard/manifest.json";
 import { resolveArrows, type El } from "../panel/src/board";
 import { pictureSvg } from "../panel/src/draw";
-import saved from "./made-with-1.4.0.json";
 
-const elements = saved as unknown as Record<string, El>;
+const made = (version: string) =>
+  JSON.parse(readFileSync(`test/made-with-${version}.json`, "utf8")) as Record<
+    string,
+    El
+  >;
 
-describe("a board made with 1.4.0", () => {
-  it("is drawn as 1.4.0 drew it", () => {
+describe.each(["1.4.0", "1.9.0"])("a board made with %s", (version) => {
+  const elements = made(version);
+
+  it("is drawn as that version drew it", () => {
     const list = Object.entries(elements).map(([id, el]) => ({ ...el, id }));
     const drawn = pictureSvg(resolveArrows(list), "#1a1a1a", "#ffffff").svg;
     expect(drawn + "\n").toBe(
-      readFileSync("test/made-with-1.4.0.svg", "utf8")
+      readFileSync(`test/made-with-${version}.svg`, "utf8")
     );
   });
 
-  it("has one element of each type, and this version's manifest takes them", () => {
+  it("is taken by this version's manifest", () => {
     const schemas = manifest.elements as Record<string, object>;
-    expect(new Set(Object.values(elements).map((e) => e.type))).toEqual(
-      new Set(Object.keys(schemas))
-    );
     const ajv = new Ajv({ strict: false });
     for (const [id, element] of Object.entries(elements))
       expect(
@@ -32,10 +34,17 @@ describe("a board made with 1.4.0", () => {
         `${id}: ${ajv.errorsText()}`
       ).toBe(true);
   });
+});
 
-  it("keeps the starters that meeting kinds name", () => {
-    expect(manifest.starters.map((s) => s.key)).toEqual(
-      expect.arrayContaining(["blank", "retro", "brainstorm", "swot"])
-    );
-  });
+it("the boards made before hold one element of each type", () => {
+  const types = ["1.4.0", "1.9.0"].flatMap((v) =>
+    Object.values(made(v)).map((e) => e.type)
+  );
+  expect(new Set(types)).toEqual(new Set(Object.keys(manifest.elements)));
+});
+
+it("the starters that meeting kinds name are there", () => {
+  expect(manifest.starters.map((s) => s.key)).toEqual(
+    expect.arrayContaining(["blank", "retro", "brainstorm", "swot"])
+  );
 });

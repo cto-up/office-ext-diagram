@@ -198,8 +198,27 @@
       @keydown.enter.exact.prevent="
         editingEl?.type === 'text' ? (editText += '\n') : finishEdit()
       "
+      @keydown.tab="onEditorTab"
       @keydown.stop
     />
+
+    <!-- The next shape, on each side of the selected one -->
+    <template v-if="!editing">
+      <button
+        v-for="p in pluses"
+        :key="'plus-' + p.side"
+        type="button"
+        class="plus"
+        :style="{ left: `${p.x}px`, top: `${p.y}px` }"
+        :title="w.flow.next[p.side]"
+        :aria-label="w.flow.next[p.side]"
+        :data-test="`wb-next-${p.side}`"
+        @pointerdown.stop
+        @click="addNext(p.side)"
+      >
+        +
+      </button>
+    </template>
 
     <!-- Tools -->
     <nav
@@ -277,8 +296,8 @@
         :key="k"
         type="button"
         class="shape"
-        :class="{ on: shapeKind === k }"
-        :aria-pressed="shapeKind === k"
+        :class="{ on: kindShown === k }"
+        :aria-pressed="kindShown === k"
         :data-test="`wb-shape-${k}`"
         @click="pickShape(k)"
       >
@@ -341,6 +360,17 @@
           @click="redo"
         >
           <span v-html="ICONS.redo" />
+        </button>
+        <button
+          v-if="app.canEdit && hasFlow"
+          type="button"
+          class="tool"
+          :title="w.flow.tidy"
+          :aria-label="w.flow.tidy"
+          data-test="wb-tidy"
+          @click="tidyUp"
+        >
+          <span v-html="ICONS.tidy" />
         </button>
       </div>
       <div class="group">
@@ -423,6 +453,19 @@
       @lock="toggleLock"
       @remove="deleteSelected"
     >
+      <button
+        v-if="kindable"
+        type="button"
+        class="tool"
+        :class="{ on: shapesOpen }"
+        :title="w.flow.kind"
+        :aria-label="w.flow.kind"
+        :aria-expanded="shapesOpen"
+        data-test="wb-kind"
+        @click="shapesOpen ? (shapesOpen = false) : openShapes()"
+      >
+        <span v-html="ICONS.shape" />
+      </button>
       <template v-if="selectedStickies.length && canMakeCards">
         <button
           type="button"
@@ -442,6 +485,32 @@
     <div v-if="showHint" class="hint" role="note">
       <strong>{{ w.hintTitle }}</strong>
       <p>{{ phone || coarse ? w.hintTouch : w.hint }}</p>
+      <div
+        v-if="!els.length"
+        class="starters"
+        role="group"
+        :aria-label="w.starters.title"
+      >
+        <span class="muted">{{ w.starters.title }}</span>
+        <button
+          v-for="s in startersShown"
+          :key="s"
+          type="button"
+          :data-test="`wb-starter-${s}`"
+          @click="start(s)"
+        >
+          {{ w.starters[s] }}
+        </button>
+        <button
+          v-if="!allStarters"
+          type="button"
+          aria-expanded="false"
+          data-test="wb-starter-more"
+          @click="allStarters = true"
+        >
+          {{ w.starters.more }}
+        </button>
+      </div>
     </div>
 
     <!-- Outline: every note as a list, for keyboards and screen readers -->
@@ -474,9 +543,14 @@
           {{ g.section?.title ?? w.untitled }}
         </h3>
         <ul>
-          <li v-for="it in g.items" :key="it.id">
+          <li v-for="(it, n) in g.items" :key="it.id">
             <textarea
-              :value="drafts[it.id] ?? it.text"
+              :data-item="it.id"
+              :aria-label="fill(w.flow.item, { n: n + 1 })"
+              :aria-describedby="
+                nextNames.has(it.id) ? `then-${it.id}` : undefined
+              "
+              :value="drafts[it.id] ?? it.text ?? ''"
               :readonly="!app.canEdit"
               rows="2"
               maxlength="500"
@@ -494,6 +568,22 @@
             <span v-if="(dots.count.get(it.id) ?? 0) > 0" class="muted">{{
               fill(w.dots, { n: dots.count.get(it.id)! })
             }}</span>
+            <p
+              v-if="nextNames.has(it.id)"
+              :id="`then-${it.id}`"
+              class="muted then"
+            >
+              {{ fill(w.flow.then, { names: nextNames.get(it.id)! }) }}
+            </p>
+            <button
+              v-if="app.canEdit && isNode(it)"
+              type="button"
+              class="add"
+              data-test="wb-outline-next"
+              @click="addNextInOutline(it.id)"
+            >
+              + {{ w.flow.nextStep }}
+            </button>
           </li>
         </ul>
         <button
@@ -624,8 +714,29 @@ import {
   type TextEl,
   type Tool,
   type View,
+  type Written,
 } from "./board";
 import { fill, words } from "./i18n";
+import {
+  inOrder,
+  isNode,
+  likeness,
+  linkLike,
+  links,
+  nextPlace,
+  parentOf,
+  plusAt,
+  tidy,
+  wayOn,
+  type Node,
+} from "./flow";
+import {
+  FIRST_STARTERS,
+  RUNS_ACROSS,
+  STARTERS,
+  starter,
+  type Starter,
+} from "./starters";
 import { ICONS, TOOLS } from "./icons";
 import {
   pictureSvg,
@@ -720,6 +831,14 @@ function settle(ids: Iterable<string>) {
 }
 /** The kind the Shapes tool draws next. */
 const shapeKind = ref<ShapeKind>("rounded");
+/** The kind the panel of shapes shows as chosen. */
+const kindShown = computed(() => {
+  if (tool.value === "shape" || !kindable.value) return shapeKind.value;
+  const kinds = selectedEls.value.map((e) =>
+    e.type === "shape" ? e.kind : e.type
+  );
+  return kinds.every((k) => k === kinds[0]) ? kinds[0] : undefined;
+});
 /** The guides a move or a resize lines up with, while it lasts. */
 const guides = ref<Guide[]>([]);
 /** Guides change only when they appear or go, not on every pointer move. */
@@ -833,7 +952,12 @@ function measure() {
   phone.value = r.width < 640;
 }
 function fitAll() {
-  view.value = fit(els.value, size.w, size.h);
+  // Beside the tools, or between them on a phone.
+  const left = phone.value || !app.canEdit ? 0 : 72,
+    above = phone.value ? 56 : 0,
+    below = phone.value && app.canEdit ? 72 : 0;
+  const v = fit(els.value, size.w - left, size.h - above - below);
+  view.value = { ...v, tx: v.tx + left, ty: v.ty + above };
 }
 function zoomBy(f: number) {
   view.value = zoomAt(view.value, size.w / 2, size.h / 2, view.value.zoom * f);
@@ -896,7 +1020,8 @@ async function openShapes() {
   shapesTop.value = Math.max(8, Math.min(size.h - h - 8, y - h / 2));
 }
 function pickShape(k: ShapeKind) {
-  shapeKind.value = k;
+  if (tool.value !== "shape" && kindable.value) setKind(k);
+  else shapeKind.value = k;
   shapesOpen.value = false;
   svg.value?.focus();
 }
@@ -980,7 +1105,8 @@ const toolbarAt = computed(() => {
   const x1 = Math.max(...selectedBoxes.value.map((b) => b.x + b.w));
   const y0 = Math.min(...selectedBoxes.value.map((b) => b.y));
   const cx = ((x0 + x1) / 2) * z + view.value.tx;
-  const top = y0 * z + view.value.ty - 56;
+  // Above the + and the handle that turns it.
+  const top = y0 * z + view.value.ty - (pluses.value.length ? 108 : 56);
   return {
     x: cx,
     y: Math.max(56, Math.min(size.h - 56, top)),
@@ -1937,6 +2063,257 @@ function eraseAt(x: number, y: number) {
   if (h) erasing.add(h.id as string);
 }
 
+// ---- Diagrams, step by step ---------------------------------------------
+const hasFlow = computed(() => links(els.value).length > 0);
+const oneNode = computed(() => {
+  const [el] = selectedEls.value;
+  return selected.value.size === 1 && isNode(el) ? el : undefined;
+});
+const pluses = computed(() => {
+  const el = oneNode.value;
+  if (!el || !app.canEdit || tool.value !== "select") return [];
+  if (moving.value || preview.value) return [];
+  const { zoom, tx, ty } = view.value;
+  // Too small to work on: they would cover the shapes beside it.
+  if (Math.min(el.w * zoom, el.h * zoom * 2) < 60) return [];
+  // Not where the tools cover it.
+  const left = phone.value ? 12 : 84,
+    bottom = size.h - (phone.value ? 84 : 12);
+  return plusAt(el, 26 / zoom, 52 / zoom)
+    .map((p) => ({
+      side: p.side,
+      x: p.x * zoom + tx,
+      y: p.y * zoom + ty,
+    }))
+    .filter(
+      (p) => p.x > left && p.x < size.w - 12 && p.y > 12 && p.y < bottom
+    );
+});
+/** Moves the view just enough to show a box. */
+function reveal(b: Box) {
+  const { zoom, tx, ty } = view.value;
+  const shift = (from: number, len: number, room: number, before: number) => {
+    const end = from + len;
+    if (from < before) return before - from;
+    return end > room - 70 ? Math.max(before - from, room - 70 - end) : 0;
+  };
+  view.value = {
+    zoom,
+    tx: tx + shift(b.x * zoom + tx, b.w * zoom, size.w, phone.value ? 16 : 84),
+    ty: ty + shift(b.y * zoom + ty, b.h * zoom, size.h, 70),
+  };
+}
+/** The next shape on a side of one, linked to it, or to `linked`. */
+function putNext(from: Node, side: Side, linked: Node | undefined): string {
+  const at = nextPlace(from, side, liveEls.value);
+  const id = newId("sh");
+  const ops = [
+    put(id, {
+      ...likeness(from),
+      x: at.x,
+      y: at.y,
+      z: zTop(),
+      ...(from.type === "sticky" ? { text: "" } : {}),
+      author: me.userId,
+    } as El),
+  ];
+  if (linked)
+    ops.push(
+      put(newId("ar"), {
+        type: "arrow",
+        x: at.x,
+        y: at.y,
+        points: [0, 0, 0, 0],
+        z: zTop(),
+        color: linked.type === "sticky" ? INK_COLORS[0] : linked.color,
+        author: me.userId,
+        from: linked.id,
+        to: id,
+        ...linkLike(linked.id, els.value),
+      } as El)
+    );
+  // Not awaited: what is typed next must not wait for the server.
+  void commit(ops);
+  fresh = id;
+  following.value = null;
+  reveal(at);
+  announcement.value = w.flow.added;
+  return id;
+}
+function addNext(side?: Side) {
+  const from = oneNode.value;
+  if (!from) return;
+  const id = putNext(from, side ?? wayOn(from.id, liveEls.value), from);
+  justMade(id);
+  void startEdit(id);
+}
+/** One more beside it, after the same shape. */
+function addSibling() {
+  const el = oneNode.value;
+  const parent = el && parentOf(el.id, els.value);
+  if (!el || !parent) return;
+  const way = wayOn(el.id, liveEls.value);
+  const across = way === "right" || way === "left" ? "bottom" : "right";
+  const id = putNext(el, across, parent);
+  justMade(id);
+  void startEdit(id);
+}
+function toParent() {
+  const el = oneNode.value;
+  const parent = el && parentOf(el.id, els.value);
+  if (!parent) return false;
+  select([parent.id]);
+  reveal(bounds(parent));
+  announcement.value = textOf(parent) || w.flow.noText;
+  return true;
+}
+/** Tab while typing in a shape: its text is kept, then as on the shape. */
+function onEditorTab(e: KeyboardEvent) {
+  const id = editing.value;
+  if (!id || !isNode(byId.value.get(id))) return;
+  e.preventDefault();
+  finishEdit();
+  selected.value = new Set([id]);
+  if (e.shiftKey) toParent();
+  else addNext();
+}
+const textOf = (e: Live | El) => ((e as { text?: string }).text ?? "").trim();
+
+const kindable = computed(
+  () =>
+    app.canEdit &&
+    selectedEls.value.length > 0 &&
+    selectedEls.value.every(
+      (e) => ["shape", "rect", "ellipse"].includes(e.type) && !e.locked
+    )
+);
+function setKind(kind: ShapeKind) {
+  void commit(
+    selectedEls.value.map((e) =>
+      put(e.id, { ...strip(e), type: "shape", kind } as El)
+    )
+  );
+}
+/** The chosen shape in the middle of the view, for who has no pointer. */
+function addShapeAtCenter() {
+  const c = toBoard(view.value, size.w / 2, size.h / 2);
+  const id = newId("sh");
+  void commit([
+    put(id, {
+      type: "shape",
+      kind: tool.value === "shape" ? shapeKind.value : tool.value,
+      x: Math.round(c.x - 80),
+      y: Math.round(c.y - 40),
+      w: 160,
+      h: 80,
+      z: zTop(),
+      color: color.value,
+      author: me.userId,
+    } as El),
+  ]);
+  fresh = id;
+  justMade(id);
+  void startEdit(id);
+}
+
+/** Above it, a phone would show the way there in jerks. */
+const MAX_ANIMATED = 100;
+async function tidyUp() {
+  const to = tidy(els.value, [...selected.value]);
+  if (!to.size) return showToast(w.flow.alreadyTidy);
+  const from = new Map([...to.keys()].map((id) => [id, byId.value.get(id)!]));
+  const at = (t: number) =>
+    Object.fromEntries(
+      [...to].map(([id, p]) => {
+        const f = from.get(id)!;
+        return [id, { x: f.x + (p.x - f.x) * t, y: f.y + (p.y - f.y) * t }];
+      })
+    );
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!still && to.size <= MAX_ANIMATED) {
+    const began = performance.now();
+    for (let t = 0; t < 1; ) {
+      t = Math.min(1, (performance.now() - began) / 220);
+      preview.value = at(1 - (1 - t) ** 3);
+      await new Promise(requestAnimationFrame);
+    }
+  }
+  // Kept until all is posted: 200 shapes are ten posts, and none shows half.
+  const last = at(1);
+  preview.value = last;
+  const sided = links(els.value).filter(
+    (a) =>
+      (to.has(a.from!) || to.has(a.to!)) &&
+      ((a.fromSide ?? "auto") !== "auto" || (a.toSide ?? "auto") !== "auto")
+  );
+  const done = commit([
+    ...[...to].map(
+      ([id, p]) => ({ op: "patch", id, fields: { ...p } }) as AppOp
+    ),
+    ...sided.map(
+      (a) =>
+        ({
+          op: "patch",
+          id: a.id,
+          fields: { fromSide: "auto", toSide: "auto" },
+        }) as AppOp
+    ),
+  ]);
+  const all = unionBox(shown.value.filter((e) => to.has(e.id)).map(bounds));
+  const a = toBoard(view.value, 0, 0),
+    b = toBoard(view.value, size.w, size.h);
+  if (!insideBox({ x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y }, all)) fitAll();
+  await done;
+  if (preview.value === last) preview.value = null;
+  announcement.value = w.flow.tidied;
+}
+
+const allStarters = ref(false);
+const startersShown = computed(() =>
+  allStarters.value ? STARTERS : STARTERS.slice(0, FIRST_STARTERS)
+);
+function start(which: Starter) {
+  const c = toBoard(view.value, size.w / 2, size.h / 2);
+  const made = starter(which, w.starterWords, c.x, c.y, newId, me.userId);
+  // On a phone held upright it goes down, large enough to read.
+  if (size.w < size.h && RUNS_ACROSS.includes(which)) {
+    const down = tidy(
+      made.map((m) => ({ ...m.el, id: m.id })),
+      [],
+      "bottom"
+    );
+    for (const m of made) Object.assign(m.el, down.get(m.id));
+  }
+  void commit(made.map((m) => put(m.id, m.el)));
+  fitAll();
+  const first = made.find((m) => m.el.type === "shape")!;
+  selected.value = new Set([first.id]);
+  tool.value = "select";
+  svg.value?.focus();
+}
+
+/** What follows each shape, for the outline. */
+const nextNames = computed(() => {
+  const out = new Map<string, string>();
+  if (!outlineOpen.value) return out;
+  for (const a of links(els.value)) {
+    const to = textOf(byId.value.get(a.to!)!) || w.flow.noText;
+    const name = a.text?.trim() ? `${a.text.trim()} → ${to}` : to;
+    const before = out.get(a.from!);
+    out.set(a.from!, before ? `${before}, ${name}` : name);
+  }
+  return out;
+});
+async function addNextInOutline(id: string) {
+  const from = byId.value.get(id);
+  if (!isNode(from)) return;
+  const made = putNext(from, wayOn(id, liveEls.value), from);
+  await nextTick();
+  document
+    .querySelector<HTMLElement>(`.outline [data-item="${made}"]`)
+    ?.focus();
+}
+
 // ---- Keyboard -----------------------------------------------------------
 const KEYS: Record<string, Tool> = {
   v: "select",
@@ -1956,6 +2333,9 @@ function onKey(e: KeyboardEvent) {
   if (editing.value || (e.target as HTMLElement).tagName === "TEXTAREA") return;
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
+  const onBoard = e.target === svg.value;
+  // A button keeps its own keys.
+  if (!onBoard && ["Enter", " ", "Tab"].includes(e.key)) return;
   if (mod && k === "z")
     return void (e.preventDefault(), e.shiftKey ? redo() : undo());
   if (mod && k === "y") return void (e.preventDefault(), redo());
@@ -1996,8 +2376,28 @@ function onKey(e: KeyboardEvent) {
   }
   if ((e.key === "Delete" || e.key === "Backspace") && selected.value.size)
     return void (e.preventDefault(), deleteSelected());
-  if (e.key === "Enter" && selected.value.size === 1)
+  if (e.key === "Tab" && oneNode.value && app.canEdit) {
+    if (!e.shiftKey) return void (e.preventDefault(), addNext());
+    if (toParent()) e.preventDefault();
+    return;
+  }
+  if (e.key === "Enter" && selected.value.size === 1) {
+    e.preventDefault();
+    const el = oneNode.value;
+    if (app.canEdit && el && textOf(el) && parentOf(el.id, els.value))
+      return addSibling();
+    return void startEdit([...selected.value][0]);
+  }
+  if (e.key === "F2" && selected.value.size === 1)
     return void (e.preventDefault(), startEdit([...selected.value][0]));
+  if (
+    e.key === "Enter" &&
+    app.canEdit &&
+    ["shape", "rect", "ellipse"].includes(tool.value)
+  )
+    return void (e.preventDefault(), addShapeAtCenter());
+  if (kindable.value && SHAPE_KINDS[Number(e.key) - 1])
+    return void (e.preventDefault(), setKind(SHAPE_KINDS[Number(e.key) - 1]));
   const arrows: Record<string, [number, number]> = {
     ArrowLeft: [-1, 0],
     ArrowRight: [1, 0],
@@ -2276,15 +2676,15 @@ watch(helpOpen, async (open) => {
     helpClose.value?.focus();
   } else svg.value?.focus();
 });
-const outlineGroups = computed(
-  () =>
-    readingOrder(els.value as El[]) as {
-      section?: Section & { id: string };
-      items: ((Sticky | TextEl) & { id: string })[];
-    }[]
+const outlineGroups = computed(() =>
+  readingOrder(els.value as El[]).map((g) => ({
+    section: g.section as (Section & { id: string }) | undefined,
+    items: inOrder(g.items as (Written & { id: string })[], els.value),
+  }))
 );
 const showHint = computed(
-  () => app.canEdit && !els.value.some((e) => e.type !== "section")
+  () =>
+    app.canEdit && !draft.value && !els.value.some((e) => e.type !== "section")
 );
 
 // ---- Asking Office: cards, a picture ----------------

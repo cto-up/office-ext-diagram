@@ -1,0 +1,120 @@
+{
+ "a": {
+  "type": "shape",
+  "kind": "rounded",
+  "x": 0,
+  "y": 0,
+  "w": 160,
+  "h": 80,
+  "z": "b0",
+  "color": "#1e2b43"
+ },
+ "b": {
+  "type": "shape",
+  "kind": "rounded",
+  "x": 300,
+  "y": 120,
+  "w": 160,
+  "h": 80,
+  "z": "b0",
+  "color": "#1e2b43"
+ },
+ "c": {
+  "type": "shape",
+  "kind": "rounded",
+  "x": 40,
+  "y": 300,
+  "w": 160,
+  "h": 80,
+  "z": "b0",
+  "color": "#1e2b43"
+ },
+ "ab-elbow": {
+  "type": "arrow",
+  "x": 0,
+  "y": 0,
+  "points": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "z": "b1",
+  "color": "#2563eb",
+  "from": "a",
+  "to": "b",
+  "line": "elbow",
+  "text": "Yes"
+ },
+ "ab-curved": {
+  "type": "arrow",
+  "x": 0,
+  "y": 0,
+  "points": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "z": "b1",
+  "color": "#2563eb",
+  "from": "a",
+  "to": "b",
+  "line": "curved",
+  "start": "dot",
+  "end": "none"
+ },
+ "ac-corner": {
+  "type": "arrow",
+  "x": 0,
+  "y": 0,
+  "points": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "z": "b1",
+  "color": "#2563eb",
+  "from": "a",
+  "to": "c",
+  "line": "elbow",
+  "fromSide": "right",
+  "toSide": "top",
+  "end": "dot"
+ },
+ "bc-curved": {
+  "type": "arrow",
+  "x": 0,
+  "y": 0,
+  "points": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "z": "b1",
+  "color": "#2563eb",
+  "from": "b",
+  "to": "c",
+  "line": "curved",
+  "fromSide": "bottom",
+  "toSide": "right",
+  "start": "arrow"
+ },
+ "plain": {
+  "type": "arrow",
+  "x": 0,
+  "y": 0,
+  "points": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "z": "b1",
+  "color": "#2563eb",
+  "from": "a",
+  "to": "c"
+ }
+}

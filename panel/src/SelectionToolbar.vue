@@ -113,13 +113,14 @@ const segments = computed(() => {
   const out: string[] = [];
   if (f.includes("color")) out.push("color");
   if (["fill", "width", "dash"].some((x) => f.includes(x))) out.push("line");
+  if (f.includes("line")) out.push("arrow");
   if (f.includes("size")) out.push("size");
   if (f.includes("align")) out.push("align");
   if (props.elements.length >= 2) out.push("layout");
   return [...out, "order"];
 });
 /** The first to go under More, when the row is too long. */
-const LEAVES = ["order", "align", "size", "line", "layout", "color"];
+const LEAVES = ["order", "align", "size", "line", "arrow", "layout", "color"];
 
 const EDGE = 8;
 /** The tools are on the left, except on a phone. */

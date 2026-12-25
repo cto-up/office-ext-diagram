@@ -206,3 +206,20 @@ kbd { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; p
 @media (prefers-reduced-motion: reduce) { .settle { animation: none; } }
 .editor { transform-origin: center; box-sizing: border-box; }
 .editor.text { line-height: 1.3; }
+
+/* Diagrams: the next shape, and ready-made ones */
+.plus {
+  position: absolute; z-index: 4; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  background: hsl(var(--ring)); color: #fff; font-family: inherit; font-size: 18px; font-weight: 600; line-height: 1; display: flex; align-items: center; justify-content: center; opacity: 0.75;
+}
+.plus:hover, .plus:focus-visible { opacity: 1; }
+.plus:focus-visible { outline: 2px solid hsl(var(--foreground)); outline-offset: 2px; }
+.plus::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
+@media (pointer: coarse) { .plus::after { inset: -10px; } }
+.starters { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin-top: 14px; }
+.starters .muted { flex-basis: 100%; }
+.starters button { pointer-events: auto; min-height: 32px; padding: 0 12px; border: 1px solid hsl(var(--border)); border-radius: 8px; background: hsl(var(--card)); color: hsl(var(--foreground)); font: inherit; font-size: 13px; cursor: pointer; }
+.starters button:hover { background: hsl(var(--accent)); }
+.starters button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+.phone .starters button { pointer-events: auto; min-height: 44px; }
+.outline .then { margin: 2px 0 0; }

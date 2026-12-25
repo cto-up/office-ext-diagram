@@ -57,6 +57,37 @@
         </button>
       </template>
     </template>
+    <template v-else-if="name === 'arrow'">
+      <button
+        v-for="l in LINES"
+        :key="l"
+        type="button"
+        class="tool"
+        :class="{ on: (value('line') ?? 'straight') === l }"
+        :aria-pressed="(value('line') ?? 'straight') === l"
+        :title="w.arrow[l]"
+        :aria-label="w.arrow[l]"
+        :data-test="`wb-line-${l}`"
+        @click="emit('patch', { line: l })"
+      >
+        <span v-html="ICONS[`line_${l}`]" />
+      </button>
+      <button
+        v-for="end in ENDS"
+        :key="end"
+        type="button"
+        class="tool"
+        :title="`${w.arrow[end]}: ${w.arrow.heads[head(end)]}`"
+        :aria-label="`${w.arrow[end]}: ${w.arrow.heads[head(end)]}`"
+        :data-test="`wb-${end}`"
+        @click="emit('patch', { [end]: nextHead(end) })"
+      >
+        <span
+          :style="end === 'start' ? { transform: 'scaleX(-1)' } : undefined"
+          v-html="ICONS[`head_${head(end)}`]"
+        />
+      </button>
+    </template>
     <template v-else-if="name === 'size'">
       <button
         v-for="(px, label) in SIZES"
@@ -145,6 +176,7 @@ import {
   STICKY_COLORS,
   commonStyle,
   type El,
+  type Head,
   type StyleField,
 } from "./board";
 import { ICONS } from "./icons";
@@ -170,6 +202,9 @@ const ALIGN_BOXES = [
   "middle",
   "bottom",
 ] as const;
+const LINES = ["straight", "elbow", "curved"] as const;
+const ENDS = ["start", "end"] as const;
+const HEADS: Head[] = ["none", "arrow", "dot"];
 const DASHES = ["solid", "dashed", "dotted"] as const;
 const ALIGNS = ["left", "center", "right"] as const;
 const SIZES = { S: 16, M: 24, L: 36, XL: 48 } as const;
@@ -183,4 +218,9 @@ function value(f: StyleField): unknown {
   const vals = props.elements.map((e) => (e as Record<string, unknown>)[f]);
   return vals.every((v) => v === vals[0]) ? vals[0] : undefined;
 }
+const head = (end: "start" | "end") =>
+  (value(end) as Head | undefined) ?? (end === "end" ? "arrow" : "none");
+/** Each click shows the next one. */
+const nextHead = (end: "start" | "end") =>
+  HEADS[(HEADS.indexOf(head(end)) + 1) % HEADS.length];
 </script>
