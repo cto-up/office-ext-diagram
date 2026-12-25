@@ -14,6 +14,7 @@ import {
   type Head,
   type Stroke,
 } from "./board";
+import { drawnPath, textBelow } from "./shapes";
 
 /** A stroke's outline, computed once per version of the stroke: elements are
  * replaced, never changed, so the object is the cache key. */
@@ -344,26 +345,43 @@ export function shapePath(
       }
       return L(pts);
     }
+    case "terminal": {
+      const k = Math.min(w, h) / 2;
+      const arc = `A${r(k)} ${r(k)} 0 0 1`;
+      return `M${r(x + k)} ${r(y)} H${r(x + w - k)} ${arc} ${r(x + w)} ${r(y + k)} V${r(y + h - k)} ${arc} ${r(x + w - k)} ${r(y + h)} H${r(x + k)} ${arc} ${r(x)} ${r(y + h - k)} V${r(y + k)} ${arc} ${r(x + k)} ${r(y)} Z`;
+    }
     default:
-      return L([
-        [x, y],
-        [x + w, y],
-        [x + w, y + h],
-        [x, y + h],
-      ]);
+      return (
+        drawnPath(kind, x, y, w, h) ??
+        L([
+          [x, y],
+          [x + w, y],
+          [x + w, y + h],
+          [x, y + h],
+        ])
+      );
   }
 }
 
-/** The box text sits in inside a shape kind (smaller where the outline narrows). */
+/** The box text sits in: inside a shape kind, smaller where the outline
+ * narrows, or under a picture of a thing. */
 export function textBox(
   kind: string,
   b: { x: number; y: number; w: number; h: number }
 ) {
+  if (textBelow(kind)) {
+    const w = Math.max(b.w * 1.4, 140);
+    return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h + 4, w, h: 48 };
+  }
+  if (kind === "browser")
+    return { x: b.x + b.w * 0.03, y: b.y + b.h * 0.14, w: b.w * 0.94, h: b.h * 0.84 };
   const inset =
     kind === "diamond" || kind === "star"
       ? 0.22
       : kind === "triangle"
         ? 0.25
+        : ["data", "preparation", "subprocess", "dropdown"].includes(kind)
+          ? 0.14
         : kind === "ellipse" || kind === "cloud"
           ? 0.14
           : 0.06;
@@ -392,7 +410,9 @@ function innerText(e: El, ink: string): string {
     Math.max(4, Math.floor(b.w / (size * 0.55))),
     Math.max(1, Math.floor(b.h / (size * 1.25)))
   );
-  const top =
-    b.y + b.h / 2 - ((lines.length - 1) * size * 1.25) / 2 + size * 0.35;
+  const below = e.type === "shape" && textBelow(e.kind);
+  const top = below
+    ? b.y + size
+    : b.y + b.h / 2 - ((lines.length - 1) * size * 1.25) / 2 + size * 0.35;
   return `<text font-size="${size}" fill="${ink}" text-anchor="middle">${lines.map((l, i) => `<tspan x="${b.x + b.w / 2}" y="${top + i * size * 1.25}">${esc(l)}</tspan>`).join("")}</text>`;
 }

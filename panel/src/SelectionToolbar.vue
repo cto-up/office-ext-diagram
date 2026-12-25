@@ -91,6 +91,8 @@ const props = defineProps<{
   at: { x: number; y: number } | null;
   board: { w: number; h: number };
   w: ReturnType<typeof words>;
+  /** A button of the board's own that comes later than the others. */
+  more?: boolean;
 }>();
 const emit = defineEmits<{
   patch: [fields: Record<string, unknown>];
@@ -177,6 +179,7 @@ watch(
       props.elements.length,
       props.board.w,
       !props.at,
+      props.more,
     ].join("|"),
   () => {
     moreOpen.value = false;

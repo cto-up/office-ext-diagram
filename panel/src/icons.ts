@@ -91,6 +91,9 @@ export const ICONS = {
   shape: svg(
     '<path d="M8.3 10a.7.7 0 0 1-.6-1.1l3.6-6.3a.7.7 0 0 1 1.3 0l3.6 6.3a.7.7 0 0 1-.6 1.1z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/>'
   ),
+  keep: svg(
+    '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/><path d="M12 7v6"/><path d="M15 10H9"/>'
+  ),
   line_straight: svg('<path d="M4 20 20 4"/>'),
   line_elbow: svg('<path d="M4 18h8V6h8"/>'),
   line_curved: svg('<path d="M4 18c12 0 4-12 16-12"/>'),

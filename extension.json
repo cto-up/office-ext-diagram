@@ -3,7 +3,7 @@
   "id": "com.ctoup.whiteboard",
   "prefix": "ctoup_whiteboard",
   "for": "team",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "name": { "en": "Diagram", "fr": "Diagramme" },
   "description": {
     "en": "A whiteboard to draw on together: diagrams, stickies, shapes and text.",

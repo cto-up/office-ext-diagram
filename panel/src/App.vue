@@ -1,9 +1,12 @@
 <template>
   <div
     class="wb"
-    :class="{ phone, readonly: !app.canEdit }"
+    :class="{ phone, readonly: !app.canEdit, dropping }"
     @keydown="onKey"
     @keyup="onKeyUp"
+    @dragover.prevent="dropping = app.canEdit"
+    @dragleave="dropping = false"
+    @drop.prevent="onDrop"
   >
     <!-- The board -->
     <svg
@@ -320,39 +323,27 @@
     </nav>
     <div v-else class="banner" role="status">{{ w.viewOnly }}</div>
 
-    <div
+    <ShapesPanel
       v-if="shapesOpen"
       ref="shapesPanel"
-      class="shapes"
-      role="group"
-      :aria-label="w.tools.shape"
       :style="phone ? undefined : { top: `${shapesTop}px` }"
-      data-test="wb-shapes"
-    >
-      <button
-        v-for="k in SHAPE_KINDS"
-        :key="k"
-        type="button"
-        class="shape"
-        :class="{ on: kindShown === k }"
-        :aria-pressed="kindShown === k"
-        :data-test="`wb-shape-${k}`"
-        @click="pickShape(k)"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          width="24"
-          height="24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          aria-hidden="true"
-        >
-          <path :d="shapePath(k, 3, 4, 18, 16)" stroke-linejoin="round" />
-        </svg>
-        {{ w.shapes[k] }}
-      </button>
-    </div>
+      :w="w"
+      :kind="kindShown"
+      :changing="changingKind"
+      :team="teamShown"
+      :from-file="fromFile"
+      :saving="saving"
+      :busy="keeping"
+      :notice="notice"
+      @pick="pickShape"
+      @put="putReady"
+      @place="placeKept"
+      @save="saveShape"
+      @cancel="closeShapes"
+      @remove="removeKept"
+      @file="readFile"
+      @read="notice = null"
+    />
 
     <!-- People, follow, zoom, undo -->
     <div class="top">
@@ -485,6 +476,7 @@
       :at="toolbarAt"
       :board="size"
       :w="w"
+      :more="canKeep"
       @patch="restyle"
       @order="reorder"
       @layout="layout"
@@ -503,6 +495,17 @@
         @click="shapesOpen ? (shapesOpen = false) : openShapes()"
       >
         <span v-html="ICONS.shape" />
+      </button>
+      <button
+        v-if="canKeep"
+        type="button"
+        class="tool"
+        :title="w.kept.saveAs"
+        :aria-label="w.kept.saveAs"
+        data-test="wb-save-as-shape"
+        @click="startSaving"
+      >
+        <span v-html="ICONS.keep" />
       </button>
       <template v-if="selectedStickies.length && canMakeCards">
         <button
@@ -668,7 +671,12 @@
       </div>
     </div>
 
-    <div v-if="toast" class="toast" role="alert">{{ toast }}</div>
+    <div v-if="toast" class="toast" role="alert">
+      {{ toast }}
+      <button v-if="toastUndo" type="button" @click="toastUndo">
+        {{ w.kept.undo }}
+      </button>
+    </div>
     <div class="sr-only" aria-live="polite">{{ announcement }}</div>
   </div>
 </template>
@@ -688,6 +696,7 @@ import type {
   AppOp,
   AppPerson,
   AppPresence,
+  AppTeam,
   OfficeApp,
 } from "office-app-sdk";
 import {
@@ -706,6 +715,7 @@ import {
   withBoundArrows,
   type Side,
   SHAPE_KINDS,
+  type ShapeEl,
   labelBox,
   takesText,
   type ShapeKind,
@@ -786,8 +796,22 @@ import {
 } from "./starters";
 import { ICONS, TOOLS } from "./icons";
 import {
+  MAX_FILE,
+  MAX_SHAPES,
+  keep,
+  keptIn,
+  lifted,
+  noRoom,
+  posts,
+  readLibrary,
+  tooLarge as tooMuchIn,
+  type Kept,
+  type TooMuch,
+} from "./library";
+import { textBelow, type Ready } from "./shapes";
+import ShapesPanel from "./ShapesPanel.vue";
+import {
   pictureSvg,
-  shapePath,
   stickyFont,
   strokePath,
   textBox,
@@ -878,6 +902,8 @@ function settle(ids: Iterable<string>) {
 }
 /** The kind the Shapes tool draws next. */
 const shapeKind = ref<ShapeKind>("rounded");
+/** The size it takes when it is not drawn. */
+const shapeSize = ref({ w: 160, h: 80 });
 /** The kind the panel of shapes shows as chosen. */
 const kindShown = computed(() => {
   if (tool.value === "shape" || !kindable.value) return shapeKind.value;
@@ -1053,15 +1079,20 @@ function pick(t: Tool) {
   svg.value?.focus();
 }
 
-// The nine shapes, beside their button, or above the tools on a phone.
+// The shapes, beside their button, or above the tools on a phone.
 const toolsBar = ref<HTMLElement | null>(null);
-const shapesPanel = ref<HTMLElement | null>(null);
+const shapesPanel = ref<InstanceType<typeof ShapesPanel> | null>(null);
 const shapesOpen = ref(false);
 const shapesTop = ref(0);
+const changingKind = computed(() => tool.value !== "shape" && kindable.value);
 async function openShapes() {
   shapesOpen.value = true;
+  if (!changingKind.value) void loadTeam();
   await nextTick();
-  const panel = shapesPanel.value;
+  placeShapes();
+}
+function placeShapes() {
+  const panel = shapesPanel.value?.$el as HTMLElement | undefined;
   const button = toolsBar.value?.querySelector('[data-tool="shape"]');
   if (!panel || !button || !svg.value) return;
   const r = button.getBoundingClientRect();
@@ -1069,20 +1100,177 @@ async function openShapes() {
   const h = panel.offsetHeight;
   shapesTop.value = Math.max(8, Math.min(size.h - h - 8, y - h / 2));
 }
-function pickShape(k: ShapeKind) {
-  if (tool.value !== "shape" && kindable.value) setKind(k);
-  else shapeKind.value = k;
+function closeShapes() {
   shapesOpen.value = false;
   svg.value?.focus();
+}
+watch(shapesOpen, (open) => {
+  if (open) return;
+  saving.value = null;
+  notice.value = null;
+});
+function pickShape(r: Ready) {
+  if (changingKind.value) setKind(r.kind, r);
+  else {
+    tool.value = "shape";
+    shapeKind.value = r.kind;
+    shapeSize.value = { w: r.w, h: r.h };
+  }
+  closeShapes();
 }
 watch(tool, (t) => {
   if (t !== "shape") shapesOpen.value = false;
 });
 
+// ---- Shapes to use again --------------------------------------------------
+/** What the team of this board keeps; null when there is no team. */
+const team = shallowRef<AppTeam | null>(null);
+const teamShown = computed(
+  () =>
+    team.value && {
+      name: team.value.name,
+      canEdit: team.value.canEdit,
+      shapes: keptIn(team.value, app.context.locale),
+    }
+);
+const fromFile = shallowRef<Kept[]>([]);
+const saving = shallowRef<El[] | null>(null);
+const keeping = ref(false);
+const notice = ref<{ text: string; names?: string[] } | null>(null);
+const dropping = ref(false);
+let asked = false;
+async function loadTeam() {
+  asked = true;
+  try {
+    team.value = await app.team();
+    await nextTick();
+    if (shapesOpen.value) placeShapes();
+  } catch {
+    // An Office older than this keeps nothing for a team.
+  }
+}
+const canKeep = computed(
+  () =>
+    !!team.value?.canEdit &&
+    selectedEls.value.some((e) => e.type !== "dot" && !e.locked)
+);
+const over = (t: TooMuch) =>
+  fill(w.kept.over[t.what], { n: t.n, max: t.max });
+
+function startSaving() {
+  const own = lifted(selectedLive());
+  if (!own.length) return;
+  const much = tooMuchIn(own);
+  if (much) return showToast(over(much));
+  saving.value = own;
+  void openShapes();
+}
+/** Changes what the team keeps, then reads it again; false when it is refused. */
+async function changeTeam(ops: AppOp[]): Promise<boolean> {
+  keeping.value = true;
+  try {
+    for (const post of posts(ops)) await app.applyTeam(post);
+    return true;
+  } catch {
+    showToast(w.kept.failed);
+    return false;
+  } finally {
+    await loadTeam();
+    keeping.value = false;
+  }
+}
+async function saveShape(name: string) {
+  if (!saving.value || !team.value || keeping.value) return;
+  const shape = { id: newId("sv"), name, els: saving.value };
+  const much = noRoom(team.value, [shape]);
+  if (much) return showToast(over(much));
+  if (!(await changeTeam([keep(shape)]))) return;
+  closeShapes();
+  showToast(w.kept.saved);
+}
+async function removeKept(shape: Kept) {
+  if (!(await changeTeam([{ op: "del", id: shape.id }]))) return;
+  showToast(fill(w.kept.removed, { name: shape.name }), () =>
+    changeTeam([keep(shape)])
+  );
+}
+function placeKept(shape: Kept) {
+  const box = unionBox(shape.els.map((e) => bounds(e)));
+  const c = viewCentre();
+  const g = shape.els.length > 1 ? newId("g") : undefined;
+  addCopies(
+    shape.els.map((e) => ({ ...e, author: me.userId, ...(g ? { group: g } : {}) })),
+    Math.round(c.x - box.w / 2),
+    Math.round(c.y - box.h / 2)
+  );
+  placed(shape.name);
+}
+function putReady(r: Ready) {
+  shapeKind.value = r.kind;
+  shapeSize.value = { w: r.w, h: r.h };
+  tool.value = "shape";
+  addShapeAtCenter(false);
+  placed((w.shapes as Record<string, string>)[r.id]);
+}
+function placed(name: string) {
+  tool.value = "select";
+  announcement.value = fill(w.kept.put, { name });
+  closeShapes();
+}
+function onDrop(e: DragEvent) {
+  dropping.value = false;
+  const file = e.dataTransfer?.files[0];
+  if (!file || !app.canEdit) return;
+  if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return void addImage(file);
+  void readFile(file);
+}
+/** Shapes of a library go to the team; without one, or without room, they are
+ * in the panel while the board is open. */
+async function readFile(file: File) {
+  if (!file.name.toLowerCase().endsWith(".excalidrawlib"))
+    return showToast(w.kept.notLibrary);
+  if (file.size > MAX_FILE)
+    return showToast(
+      over({
+        what: "file",
+        n: Math.ceil(file.size / 1000),
+        max: MAX_FILE / 1000,
+      })
+    );
+  const title = file.name.replace(/\.excalidrawlib$/i, "").slice(0, 40);
+  const read = readLibrary(
+    await file.text(),
+    () => newId("sv"),
+    (n) => `${title} ${n}`
+  );
+  if (!read) return showToast(w.kept.notLibrary);
+  if (!read.shapes.length && !read.unread.length)
+    return showToast(w.kept.noFile);
+  await loadTeam();
+  const n = read.shapes.length;
+  const much = team.value?.canEdit
+    ? noRoom(team.value, read.shapes)
+    : n > MAX_SHAPES
+      ? { what: "shapes" as const, n, max: MAX_SHAPES }
+      : undefined;
+  let text = n ? fill(w.kept.ready, { n }) : w.kept.noFile;
+  if (n && team.value?.canEdit && !much) {
+    if (!(await changeTeam(read.shapes.map(keep)))) return;
+    text = fill(w.kept.added, { n });
+  } else fromFile.value = [...read.shapes, ...fromFile.value];
+  if (much) text = `${over(much)} ${text}`;
+  if (read.unread.length) text += ` ${w.kept.unread}`;
+  tool.value = "shape";
+  await openShapes();
+  notice.value = { text, names: read.unread };
+}
+
 // ---- Changes, undo ------------------------------------------------------
 const undos = ref<AppOp[][]>([]);
 const redos = ref<AppOp[][]>([]);
 const toast = ref("");
+/** What the message offers to take back. */
+const toastUndo = shallowRef<(() => void) | null>(null);
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** commit applies ops (shown at once), remembers how to undo them, and
@@ -1121,10 +1309,16 @@ async function redo() {
   undos.value.push(back.reverse());
   await commit(ops, false);
 }
-function showToast(text: string) {
+function showToast(text: string, back?: () => unknown) {
   toast.value = text;
+  toastUndo.value = back
+    ? () => {
+        toast.value = "";
+        void back();
+      }
+    : null;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toast.value = ""), 4000);
+  toastTimer = setTimeout(() => (toast.value = ""), back ? 10_000 : 4000);
 }
 /** strip drops the in-memory id: the manifest allows only its own fields. */
 function strip(el: Live | undefined): El | undefined {
@@ -1145,6 +1339,13 @@ const selectedBoxes = computed(() =>
 /** The selected elements as they are, dots left out. */
 const selectedEls = computed(() =>
   els.value.filter((e) => selected.value.has(e.id) && e.type !== "dot")
+);
+// Whether to offer Save as a shape.
+watch(
+  () => app.canEdit && selected.value.size > 0,
+  (some) => {
+    if (some && !asked) void loadTeam();
+  }
 );
 /** The middle of the selection toolbar, above the selection and kept in the
  * frame; at the bottom on a phone (null). */
@@ -1294,7 +1495,11 @@ function selectedLive(): El[] {
 }
 /** Puts copies of elements on the board, offset, selected, in one post. */
 function pasteCopies(src: El[], offset: number) {
-  const copies = cloneAll(src, offset, offset, newId, zTop, me.userId);
+  addCopies(src, offset, offset);
+}
+function addCopies(src: El[], dx: number, dy: number) {
+  const z = zFront(src.length);
+  const copies = cloneAll(src, dx, dy, newId, () => z.shift()!, me.userId);
   if (!copies.length) return;
   void commit(copies.map((c) => put(c.id, c.el))).then(
     () => (selected.value = new Set(copies.map((c) => c.id)))
@@ -1321,8 +1526,10 @@ function pasteClip() {
   pastes++;
   pasteCopies(clip, 24 * pastes);
 }
+const inField = (e: Event) =>
+  ["TEXTAREA", "INPUT"].includes((e.target as HTMLElement)?.tagName);
 function onCopy(e: ClipboardEvent) {
-  if (editing.value || !selected.value.size) return;
+  if (inField(e) || editing.value || !selected.value.size) return;
   copySelected();
   if (clipText) e.clipboardData?.setData("text/plain", clipText);
   e.preventDefault();
@@ -1331,7 +1538,7 @@ function onPaste(e: ClipboardEvent) {
   if (
     editing.value ||
     !app.canEdit ||
-    (e.target as HTMLElement)?.tagName === "TEXTAREA"
+    inField(e)
   )
     return;
   clearTimeout(pasteFallback);
@@ -2170,14 +2377,16 @@ function up(e: PointerEvent) {
       } else {
         const sh = s as El & { w: number; h: number };
         const small = sh.w < 8 && sh.h < 8;
+        const usual =
+          sh.type === "shape" ? shapeSize.value : { w: 120, h: 80 };
         const id = newId(sh.type);
         void commit([
           put(id, {
             ...sh,
-            x: Math.round(small ? p.x - 60 : sh.x),
-            y: Math.round(small ? p.y - 40 : sh.y),
-            w: Math.round(small ? 120 : sh.w),
-            h: Math.round(small ? 80 : sh.h),
+            x: Math.round(small ? p.x - usual.w / 2 : sh.x),
+            y: Math.round(small ? p.y - usual.h / 2 : sh.y),
+            w: Math.round(small ? usual.w : sh.w),
+            h: Math.round(small ? usual.h : sh.h),
           } as El),
         ]);
         justMade(id);
@@ -2354,32 +2563,45 @@ const kindable = computed(
       (e) => ["shape", "rect", "ellipse"].includes(e.type) && !e.locked
     )
 );
-function setKind(kind: ShapeKind) {
+function setKind(kind: ShapeKind, usual?: { w: number; h: number }) {
   void commit(
-    selectedEls.value.map((e) =>
-      put(e.id, { ...strip(e), type: "shape", kind } as El)
-    )
+    selectedEls.value.map((e) => {
+      const was = strip(e) as ShapeEl;
+      // A picture of a thing would be stretched in the box of a step.
+      const box =
+        usual && textBelow(kind) !== textBelow(was.kind)
+          ? {
+              x: Math.round(was.x + (was.w - usual.w) / 2),
+              y: Math.round(was.y + (was.h - usual.h) / 2),
+              w: usual.w,
+              h: usual.h,
+            }
+          : {};
+      return put(e.id, { ...was, ...box, type: "shape", kind } as El);
+    })
   );
 }
 /** The chosen shape in the middle of the view, for who has no pointer. */
-function addShapeAtCenter() {
+function addShapeAtCenter(type = true) {
   const c = toBoard(view.value, size.w / 2, size.h / 2);
+  const usual =
+    tool.value === "shape" ? shapeSize.value : { w: 160, h: 80 };
   const id = newId("sh");
   void commit([
     put(id, {
       type: "shape",
       kind: tool.value === "shape" ? shapeKind.value : tool.value,
-      x: Math.round(c.x - 80),
-      y: Math.round(c.y - 40),
-      w: 160,
-      h: 80,
+      x: Math.round(c.x - usual.w / 2),
+      y: Math.round(c.y - usual.h / 2),
+      ...usual,
       z: zTop(),
       color: color.value,
       author: me.userId,
     } as El),
   ]);
-  fresh = id;
   justMade(id);
+  if (!type) return;
+  fresh = id;
   void startEdit(id);
 }
 
@@ -2497,7 +2719,7 @@ const KEYS: Record<string, Tool> = {
   l: "laser",
 };
 function onKey(e: KeyboardEvent) {
-  if (editing.value || (e.target as HTMLElement).tagName === "TEXTAREA") return;
+  if (editing.value || (inField(e) && e.key !== "Escape")) return;
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
   const onBoard = e.target === svg.value;
@@ -2529,8 +2751,7 @@ function onKey(e: KeyboardEvent) {
   if (e.key === " ") return void (e.preventDefault(), (spaceDown.value = true));
   if (e.key === "Escape" && shapesOpen.value) {
     e.preventDefault();
-    shapesOpen.value = false;
-    return svg.value?.focus();
+    return closeShapes();
   }
   if (e.key === "Escape") {
     if (helpOpen.value || selected.value.size || tool.value !== "select") {
@@ -2584,7 +2805,11 @@ function onKey(e: KeyboardEvent) {
     tool.value = "sticky";
     return addStickyAtCenter();
   }
-  if (KEYS[k]) pick(KEYS[k]);
+  if (KEYS[k]) {
+    // Shapes opens with the cursor in its search.
+    e.preventDefault();
+    pick(KEYS[k]);
+  }
 }
 function onKeyUp(e: KeyboardEvent) {
   if (e.key === " ") spaceDown.value = false;

@@ -1,6 +1,6 @@
 {
  "key": "whiteboard",
- "version": "1.10.1",
+ "version": "1.11.0",
  "name": {
   "en": "Diagram",
   "fr": "Diagramme"
@@ -789,7 +789,41 @@
       "cylinder",
       "cloud",
       "callout",
-      "star"
+      "star",
+      "terminal",
+      "data",
+      "document",
+      "subprocess",
+      "manual",
+      "preparation",
+      "delay",
+      "offpage",
+      "server",
+      "internet",
+      "router",
+      "switch",
+      "firewall",
+      "desktop",
+      "laptop",
+      "mobile",
+      "bucket",
+      "queue",
+      "box",
+      "lock",
+      "person",
+      "group",
+      "building",
+      "house",
+      "factory",
+      "shop",
+      "truck",
+      "browser",
+      "field",
+      "checkbox",
+      "picture",
+      "list",
+      "table",
+      "dropdown"
      ]
     },
     "group": {
@@ -970,6 +1004,34 @@
      "description": "Send it empty: Office writes the agent's name."
     }
    }
+  },
+  "saved": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "type",
+    "name",
+    "data"
+   ],
+   "properties": {
+    "type": {
+     "const": "saved"
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 60
+    },
+    "author": {
+     "type": "string",
+     "maxLength": 80
+    },
+    "data": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 100000
+    }
+   }
   }
  },
  "permissions": [
@@ -1106,5 +1168,11 @@
   }
  ],
  "maxBytes": 2097152,
- "agents": "add"
+ "agents": "add",
+ "team": {
+  "elements": [
+   "saved"
+  ],
+  "max": 200
+ }
 }

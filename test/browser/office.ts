@@ -36,6 +36,8 @@ declare global {
     };
     actions: { name: string; args: unknown; who: string }[];
     ACTION_ANSWER: unknown;
+    /** What the board's team keeps; null for a board of no team. */
+    TEAM: { name: string; elements: Record<string, any>; version: number } | null;
   }
 }
 
@@ -92,6 +94,15 @@ function answer(me: Seat, { method, params }: Request): unknown {
       for (const f of frames)
         send(f, "ops", { version, ops, userId: person.userId, clientId: person.id });
       return { version };
+    }
+    case "team":
+      if (!window.TEAM) throw new Error("app_no_team");
+      return { ...window.TEAM, canEdit: person.canEdit };
+    case "applyTeam": {
+      const { ops } = params as { ops: AppOp[] };
+      if (!window.TEAM || ops.length > 20) throw new Error("invalid_op");
+      applyOps(window.TEAM.elements, ops);
+      return { version: ++window.TEAM.version };
     }
     case "presence":
       for (const f of others(me))

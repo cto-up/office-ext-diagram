@@ -836,11 +836,12 @@ for (const width of [390, 1280])
     const button = a.getByRole("button", { name: "Formes (S)" });
     await button.click();
     const panel = a.locator('[data-test="wb-shapes"]');
-    await expect(panel.getByRole("button")).toHaveCount(9);
+    const general = panel.locator('[data-test="wb-set-general"]');
+    await expect(general.getByRole("button")).toHaveCount(9);
     await expect(
       panel.getByRole("button", { name: "Rectangle arrondi" })
     ).toBeVisible();
-    for (const s of await panel.getByRole("button").all()) {
+    for (const s of await general.getByRole("button").all()) {
       const box = (await s.boundingBox())!;
       expect(inside(box, frame)).toBe(true);
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);

@@ -21,7 +21,7 @@ An extension of Office: draw together, in a meeting, on a card or in a notebook 
 3. In a test organization of an Office, remove **Diagram** in **Organization › Extensions**. Then run `npm run dev`, give the address of that Office, and select **Allow** in the browser.
    Check: Diagram is installed from your copy. Ctrl+C removes it.
 
-> Note: `dev`, `check`, `pack` and `submit` need a version of `office-ext` after 0.1.0, which refuses the prefix `ctoup_` in `dev`, and the app key `whiteboard`, older than prefixes.
+> Note: `dev`, `check`, `pack` and `submit` need a version of `office-ext` after 0.1.0, which does not know what an app keeps for a team, and refuses the prefix `ctoup_` in `dev`, and the app key `whiteboard`, older than prefixes.
 
 ## Release a version
 
@@ -31,6 +31,16 @@ An extension of Office: draw together, in a meeting, on a card or in a notebook 
 4. Push. Check: the tests pass on GitHub.
 5. Run `npm run submit`, with the provider's key in `OFFICE_PROVIDER_KEY`.
    Check: it prints `Submitted:`. Once published, each organization gets it as an update.
+
+## What is drawn by others
+
+| What | License |
+| --- | --- |
+| The ready-made shapes (`panel/src/shapes.ts`) | Drawn for this project: AGPLv3, as the rest |
+| The icons of the buttons (`panel/src/icons.ts`) | [Lucide](https://lucide.dev/license), ISC |
+| `vendor/office-app-sdk-0.1.0.tgz` | MIT. Newer than what npm has: `app.team()` keeps a team's shapes |
+
+Nothing is loaded from the network. A shape of another set may be added here when its license allows use in a product, with a line above.
 
 ## License
 

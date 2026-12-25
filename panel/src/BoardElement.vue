@@ -167,7 +167,10 @@
       >
         <div
           class="shape-text"
-          :class="{ label: el.type === 'arrow' }"
+          :class="{
+            label: el.type === 'arrow',
+            below: el.type === 'shape' && textBelow(el.kind),
+          }"
           :style="innerStyle"
         >
           <span>{{ editing ? "" : innerText }}</span>
@@ -179,6 +182,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { textBelow } from "./shapes";
 import {
   dashArray,
   labelBox,

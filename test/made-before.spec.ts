@@ -14,7 +14,7 @@ const made = (version: string) =>
     El
   >;
 
-describe.each(["1.4.0", "1.9.0"])("a board made with %s", (version) => {
+describe.each(["1.4.0", "1.9.0", "1.11.0"])("a board made with %s", (version) => {
   const elements = made(version);
 
   it("is drawn as that version drew it", () => {
@@ -40,8 +40,10 @@ it("the boards made before hold one element of each type", () => {
   const types = ["1.4.0", "1.9.0"].flatMap((v) =>
     Object.values(made(v)).map((e) => e.type)
   );
-  // A suggestion is not drawn until a person keeps it.
-  const drawn = Object.keys(manifest.elements).filter((t) => t !== "suggestion");
+  // A suggestion is not drawn until a person keeps it; saved is the team's.
+  const drawn = Object.keys(manifest.elements).filter(
+    (t) => t !== "suggestion" && t !== "saved"
+  );
   expect(new Set(types)).toEqual(new Set(drawn));
 });
 

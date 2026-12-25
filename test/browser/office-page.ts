@@ -17,7 +17,8 @@ const app = new URL("../../apps/whiteboard/", import.meta.url);
 
 export async function officePage(
   people: Person[],
-  elements?: Record<string, unknown>
+  elements?: Record<string, unknown>,
+  team?: string
 ): Promise<string> {
   const { key, name, version, permissions, starters } = JSON.parse(
     readFileSync(new URL("manifest.json", app), "utf8")
@@ -35,6 +36,7 @@ export async function officePage(
     APP: { key, name, version, permissions },
     PEOPLE: people.map((p) => ({ canEdit: true, locale: "en-US", ...p })),
     ELEMENTS: elements ?? retro.elements,
+    TEAM: team ? { name: team, elements: {}, version: 0 } : null,
   };
   const frames = people.map(
     (p) =>
