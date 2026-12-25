@@ -292,6 +292,7 @@ test("what an AI agent suggests is on the board once a person keeps it", async (
 }) => {
   const suggestion = {
     type: "suggestion",
+    authorAgent: "Vera",
     title: "How an order is handled",
     nodes: [
       { id: "a", text: "Order" },
@@ -301,6 +302,7 @@ test("what an AI agent suggests is on the board once a person keeps it", async (
   };
   const f = await open(page, { s: suggestion });
   const card = f.locator('[data-test="wb-proposal"]');
+  await expect(card).toContainText("Vera, an AI agent, suggests a diagram");
   await expect(card).toContainText("How an order is handled");
   await expect(f.locator('[data-test="wb-proposed"] .shape-text')).toHaveCount(2);
   await card.getByRole("button", { name: "Keep it" }).click();

@@ -1,6 +1,6 @@
 {
  "key": "whiteboard",
- "version": "1.10.0",
+ "version": "1.10.1",
  "name": {
   "en": "Diagram",
   "fr": "Diagramme"
@@ -875,6 +875,7 @@
    "additionalProperties": false,
    "required": [
     "type",
+    "authorAgent",
     "nodes",
     "links"
    ],
@@ -962,6 +963,11 @@
        }
       }
      }
+    },
+    "authorAgent": {
+     "type": "string",
+     "maxLength": 200,
+     "description": "Send it empty: Office writes the agent's name."
     }
    }
   }

@@ -125,6 +125,7 @@ const en = {
   },
   proposal: {
     title: "An AI agent suggests a diagram",
+    titleBy: "{name}, an AI agent, suggests a diagram",
     size: "{n} shapes, not on the board yet",
     show: "Show it",
     accept: "Keep it",
@@ -317,6 +318,7 @@ const fr: Words = {
   },
   proposal: {
     title: "Un agent IA propose un diagramme",
+    titleBy: "{name}, un agent IA, propose un diagramme",
     size: "{n} formes, pas encore sur le tableau",
     show: "Le voir",
     accept: "Le garder",

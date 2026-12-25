@@ -194,11 +194,11 @@
       v-if="proposed"
       class="proposal"
       role="group"
-      :aria-label="w.proposal.title"
+      :aria-label="proposed.says"
       data-test="wb-proposal"
     >
       <p>
-        <strong>{{ w.proposal.title }}</strong>
+        <strong>{{ proposed.says }}</strong>
         <span v-if="proposed.title">{{ proposed.title }}</span>
         <span class="muted">{{
           fill(w.proposal.size, { n: proposed.shapes })
@@ -1426,6 +1426,9 @@ const proposed = computed(() => {
     return {
       id: s.id,
       title: s.title,
+      says: s.authorAgent
+        ? fill(w.proposal.titleBy, { name: s.authorAgent })
+        : w.proposal.title,
       shapes: g.nodes.length,
       graph: g,
       at,
@@ -1439,7 +1442,7 @@ const proposed = computed(() => {
 watch(
   () => proposed.value?.id,
   (id) => {
-    if (id) announcement.value = w.proposal.title;
+    if (id) announcement.value = proposed.value!.says;
   },
   { flush: "post" }
 );
@@ -2848,7 +2851,10 @@ const outlineGroups = computed(() =>
 );
 const showHint = computed(
   () =>
-    app.canEdit && !draft.value && !els.value.some((e) => e.type !== "section")
+    app.canEdit &&
+    !draft.value &&
+    !proposed.value &&
+    !els.value.some((e) => e.type !== "section")
 );
 
 // ---- Asking Office: cards, a picture ----------------

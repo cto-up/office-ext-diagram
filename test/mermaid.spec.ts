@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { bounds, overlaps } from "../panel/src/board";
+import {
+  bounds,
+  goesThrough,
+  labelBox,
+  overlaps,
+  resolveArrows,
+  route,
+  type Arrow,
+  type El,
+} from "../panel/src/board";
 import {
   GraphTooLarge,
   MAX_LINKS,
@@ -230,5 +239,52 @@ describe("limits", () => {
     expect(g.nodes).toEqual([{ id: "a", text: "A again" }]);
     expect(g.links).toHaveLength(1);
     expect(drawn(g)).toHaveLength(1);
+  });
+});
+
+describe("the way of an arrow", () => {
+  it("goes round what is between its two shapes", () => {
+    const els = resolveArrows(
+      drawn(
+        readMermaid(
+          "flowchart LR\nA([Order]) --> B{In stock?}\nB -- yes --> C[Pack]\nB -- no --> D[Order from the supplier]\nD --> C"
+        )
+      ).map(({ id, el }) => ({ ...el, id }) as El)
+    );
+    const shapes = els.filter((e) => e.type === "shape");
+    const arrows = els.filter((e): e is Arrow => e.type === "arrow");
+    expect(arrows).toHaveLength(4);
+    for (const a of arrows)
+      expect(
+        goesThrough(
+          a,
+          shapes.filter((e) => e.id !== a.from && e.id !== a.to).map(bounds)
+        ),
+        a.text
+      ).toBe(0);
+  });
+
+  it("goes out and back on one side, its label on the far part", () => {
+    const a = {
+      type: "arrow",
+      x: 100,
+      y: 100,
+      points: [0, 0, 300, 20],
+      line: "elbow",
+      fromSide: "bottom",
+      toSide: "bottom",
+      text: "yes",
+    } as unknown as Arrow;
+    expect(route(a)).toEqual([
+      [100, 100],
+      [100, 160],
+      [400, 160],
+      [400, 120],
+    ]);
+    const label = labelBox(a);
+    expect([label.x + label.w / 2, label.y + label.h / 2]).toEqual([250, 160]);
+    expect(route({ ...a, fromSide: "left", toSide: "left" })[1]).toEqual([60, 100]);
+    expect(goesThrough(a, [{ x: 200, y: 90, w: 50, h: 40 }])).toBe(0);
+    expect(goesThrough(a, [{ x: 200, y: 150, w: 50, h: 40 }])).toBe(1);
   });
 });

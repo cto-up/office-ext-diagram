@@ -2,6 +2,8 @@
 import dagre from "@dagrejs/dagre";
 import {
   INK_COLORS,
+  arrowEnds,
+  goesThrough,
   measureText,
   unionBox,
   zFront,
@@ -108,6 +110,7 @@ export function elementsOf(
   const dx = Math.round(cx - all.x - all.w / 2),
     dy = Math.round(cy - all.y - all.h / 2);
   const ids = new Map([...nodes.keys()].map((k) => [k, newId("sh")]));
+  const sides = clearWays(g, nodes, lines);
   const zs = zFront(lines.length + g.nodes.length);
   const color = INK_COLORS[0];
   const at = (b: Box) => ({
@@ -139,6 +142,7 @@ export function elementsOf(
         author,
         ...(loose ? {} : { from: ids.get(link.from), to: ids.get(link.to) }),
         ...(loose || !g.line || g.line === "straight" ? {} : { line: g.line }),
+        ...sides.get(link),
         ...(link.text ? { text: link.text } : {}),
         ...(link.dash && link.dash !== "solid" ? { dash: link.dash } : {}),
         ...(link.start && link.start !== "none" ? { start: link.start } : {}),
@@ -158,6 +162,64 @@ export function elementsOf(
       } as El,
     })),
   ];
+}
+
+type Sides = Pick<Arrow, "fromSide" | "toSide">;
+const ALL: Side[] = ["bottom", "top", "right", "left"];
+/** From the same side to the same side goes round what is between. */
+const WAYS: Sides[] = [
+  ...ALL.map((s) => ({ fromSide: s, toSide: s })),
+  ...ALL.flatMap((a) =>
+    ALL.filter((b) => b !== a).map((b) => ({ fromSide: a, toSide: b }))
+  ),
+];
+/** The sides of each arrow that would go through a shape: those by which it
+ * goes through the fewest. */
+function clearWays(
+  g: Graph,
+  nodes: Map<string, Box>,
+  lines: Placed["lines"]
+): Map<GraphLink, Sides> {
+  const out = new Map<GraphLink, Sides>();
+  if (g.line !== "elbow") return out;
+  const els = new Map(
+    g.nodes.map((n): [string, El] => [
+      n.id,
+      { type: "shape", kind: n.shape ?? "rounded", ...nodes.get(n.id)! } as El,
+    ])
+  );
+  for (const { link, loose } of lines) {
+    if (loose) continue;
+    const boxes = [...nodes.entries()].map(([id, b]) =>
+      // Its own two shapes are touched, not gone through.
+      id === link.from || id === link.to
+        ? { x: b.x + 2, y: b.y + 2, w: b.w - 4, h: b.h - 4 }
+        : { x: b.x - 6, y: b.y - 6, w: b.w + 12, h: b.h + 12 }
+    );
+    const through = (sides: Sides) => {
+      const a = {
+        type: "arrow",
+        x: 0,
+        y: 0,
+        points: [0, 0, 0, 0],
+        line: "elbow",
+        from: link.from,
+        to: link.to,
+        ...sides,
+      } as unknown as Arrow;
+      return goesThrough({ ...a, points: arrowEnds(a, els) }, boxes);
+    };
+    let least = through({});
+    for (const sides of WAYS) {
+      if (!least) break;
+      const n = through(sides);
+      if (n < least) {
+        least = n;
+        out.set(link, sides);
+      }
+    }
+  }
+  return out;
 }
 
 interface Placed {

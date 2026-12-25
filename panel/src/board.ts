@@ -134,6 +134,8 @@ export interface Dot extends Base {
 /** A diagram an AI agent proposes, without positions: a person keeps it or not. */
 export interface Suggestion extends AppElement {
   type: "suggestion";
+  /** Written by Office; empty for an agent that has no name there. */
+  authorAgent?: string;
   title?: string;
   direction?: Side;
   nodes: { id: string; text: string; shape?: ShapeKind }[];
@@ -670,6 +672,64 @@ function goesAcross(a: Way, side: Side | "auto" | undefined): boolean {
   const [x0, y0, x1, y1] = a.points;
   return Math.abs(x1 - x0) >= Math.abs(y1 - y0);
 }
+/** How far from both shapes an arrow goes round. */
+const ROUND = 40;
+/** The two corners of an arrow that leaves and arrives on the same side: out,
+ * past both shapes, and back. */
+function outAndBack(a: Way): [number, number][] | undefined {
+  const [x0, y0, x1, y1] = a.points;
+  if (a.fromSide !== a.toSide) return undefined;
+  switch (a.fromSide) {
+    case "left":
+    case "right": {
+      const x =
+        a.fromSide === "left"
+          ? Math.min(x0, x1) - ROUND
+          : Math.max(x0, x1) + ROUND;
+      return [
+        [x, y0],
+        [x, y1],
+      ];
+    }
+    case "top":
+    case "bottom": {
+      const y =
+        a.fromSide === "top"
+          ? Math.min(y0, y1) - ROUND
+          : Math.max(y0, y1) + ROUND;
+      return [
+        [x0, y],
+        [x1, y],
+      ];
+    }
+  }
+  return undefined;
+}
+/** How many of the boxes an arrow's way goes through. */
+export function goesThrough(a: Way, boxes: Box[]): number {
+  const way = along(a);
+  return boxes.filter((b) =>
+    way.slice(1).some(([x2, y2], i) => cuts(way[i][0], way[i][1], x2, y2, b))
+  ).length;
+}
+/** Whether the line from (x1, y1) to (x2, y2) goes through the box. */
+function cuts(x1: number, y1: number, x2: number, y2: number, b: Box) {
+  let from = 0,
+    to = 1;
+  for (const [start, d, low, high] of [
+    [x1, x2 - x1, b.x, b.x + b.w],
+    [y1, y2 - y1, b.y, b.y + b.h],
+  ]) {
+    if (!d) {
+      if (start <= low || start >= high) return false;
+      continue;
+    }
+    const t = [(low - start) / d, (high - start) / d].sort((p, q) => p - q);
+    from = Math.max(from, t[0]);
+    to = Math.min(to, t[1]);
+  }
+  return from < to;
+}
 /** The corners of an arrow's way, from its start to its end, as [x, y]; a
  * curved one bends towards those between. */
 export function route(a: Way): [number, number][] {
@@ -680,8 +740,10 @@ export function route(a: Way): [number, number][] {
     into = goesAcross(a, a.toSide);
   const mx = Math.round((x0 + x1) / 2),
     my = Math.round((y0 + y1) / 2);
-  const between =
-    out && into
+  const around = outAndBack(a);
+  const between = around
+    ? around.map(([x, y]) => p(x, y))
+    : out && into
       ? [p(mx, y0), p(mx, y1)]
       : !out && !into
         ? [p(x0, my), p(x1, my)]
@@ -727,6 +789,12 @@ export function labelBox(a: Way & { size?: number }): Box {
   let mx = a.x + (a.points[0] + a.points[2]) / 2,
     my = a.y + (a.points[1] + a.points[3]) / 2;
   if (a.line === "elbow" && route(a).length === 3) [mx, my] = route(a)[1];
+  const round = a.line === "elbow" ? outAndBack(a) : undefined;
+  if (round)
+    [mx, my] = [
+      a.x + (round[0][0] + round[1][0]) / 2,
+      a.y + (round[0][1] + round[1][1]) / 2,
+    ];
   if (a.line === "curved") [mx, my] = along(a)[8];
   const size = a.size ?? 18;
   return { x: mx - 90, y: my - size, w: 180, h: size * 2 };
