@@ -1,0 +1,2372 @@
+<template>
+  <div
+    class="wb"
+    :class="{ phone, readonly: !app.canEdit }"
+    @keydown="onKey"
+    @keyup="onKeyUp"
+  >
+    <!-- The board -->
+    <svg
+      ref="svg"
+      class="canvas"
+      :class="[`tool-${spaceDown ? 'pan' : tool}`, { 'over-el': overMovable }]"
+      role="application"
+      :aria-label="app.context.app.name"
+      tabindex="0"
+      @pointerdown="down"
+      @pointermove="move"
+      @pointerup="up"
+      @pointercancel="cancel"
+      @wheel.prevent="wheel"
+      @dblclick="dblclick"
+    >
+      <g :transform="`translate(${view.tx} ${view.ty}) scale(${view.zoom})`">
+        <BoardElement
+          v-for="el in visible"
+          :key="el.id"
+          :el="el"
+          :editing="editing === el.id"
+          :dots="el.type === 'sticky' ? (dots.count.get(el.id) ?? 0) : 0"
+          :settle="settling.has(el.id)"
+        />
+
+        <!-- What the pointer is over -->
+        <rect
+          v-if="hoverBox"
+          :x="hoverBox.b.x - 3"
+          :y="hoverBox.b.y - 3"
+          :width="hoverBox.b.w + 6"
+          :height="hoverBox.b.h + 6"
+          :transform="hoverBox.tf"
+          class="hover-outline"
+          :stroke-width="1.5 / view.zoom"
+          rx="4"
+        />
+
+        <!-- Selection -->
+        <rect
+          v-for="o in outlines"
+          :key="'sel-' + o.id"
+          :x="o.b.x - 4"
+          :y="o.b.y - 4"
+          :width="o.b.w + 8"
+          :height="o.b.h + 8"
+          :transform="o.tf"
+          class="selection"
+          :class="{ locked: o.locked }"
+          :stroke-width="2 / view.zoom"
+          rx="4"
+        />
+        <!-- Handles: 8 to resize, one to turn -->
+        <g v-if="frame" :transform="frame.tf" class="handles">
+          <rect
+            v-if="frame.many"
+            :x="frame.box.x"
+            :y="frame.box.y"
+            :width="frame.box.w"
+            :height="frame.box.h"
+            class="selection group"
+            :stroke-width="1.5 / view.zoom"
+          />
+          <template v-if="frame.rotate">
+            <line
+              :x1="frame.box.x + frame.box.w / 2"
+              :y1="frame.box.y"
+              :x2="frame.box.x + frame.box.w / 2"
+              :y2="frame.box.y - 28 / view.zoom"
+              class="rotate-stem"
+              :stroke-width="1.5 / view.zoom"
+            />
+            <circle
+              :cx="frame.box.x + frame.box.w / 2"
+              :cy="frame.box.y - 28 / view.zoom"
+              :r="7 / view.zoom"
+              class="handle rotate"
+              data-handle="rotate"
+            />
+          </template>
+          <rect
+            v-for="h in frame.handles"
+            :key="h.h"
+            :x="h.x - 6 / view.zoom"
+            :y="h.y - 6 / view.zoom"
+            :width="12 / view.zoom"
+            :height="12 / view.zoom"
+            class="handle"
+            :class="`h-${h.h}`"
+            :data-handle="h.h"
+          />
+        </g>
+        <rect
+          v-if="marquee"
+          class="marquee"
+          :stroke-width="1 / view.zoom"
+          :x="Math.min(marquee.x0, marquee.x1)"
+          :y="Math.min(marquee.y0, marquee.y1)"
+          :width="Math.abs(marquee.x1 - marquee.x0)"
+          :height="Math.abs(marquee.y1 - marquee.y0)"
+        />
+
+        <!-- Where an arrow will attach -->
+        <circle
+          v-for="d in anchorDots"
+          :key="'anchor-' + d.side"
+          :cx="d.x"
+          :cy="d.y"
+          :r="(d.on ? 6 : 4) / view.zoom"
+          class="anchor"
+          :class="{ on: d.on }"
+          :stroke-width="1.5 / view.zoom"
+        />
+
+        <!-- Alignment guides while snapping -->
+        <line
+          v-for="(g, i) in guides"
+          :key="'guide-' + i"
+          class="guide"
+          :x1="g.axis === 'x' ? g.at : g.from"
+          :x2="g.axis === 'x' ? g.at : g.to"
+          :y1="g.axis === 'x' ? g.from : g.at"
+          :y2="g.axis === 'x' ? g.to : g.at"
+          :stroke-width="1 / view.zoom"
+        />
+
+        <!-- What is being drawn: mine, then the others' -->
+        <path
+          v-if="draft?.type === 'stroke'"
+          :d="strokePath(draft)"
+          :fill="draft.color"
+          :opacity="draft.tool === 'highlighter' ? 0.35 : 1"
+        />
+        <rect
+          v-if="draft?.type === 'rect'"
+          :x="draft.x"
+          :y="draft.y"
+          :width="draft.w"
+          :height="draft.h"
+          rx="6"
+          fill="none"
+          :stroke="draft.color"
+          stroke-width="3"
+        />
+        <ellipse
+          v-if="draft?.type === 'ellipse'"
+          :cx="draft.x + draft.w / 2"
+          :cy="draft.y + draft.h / 2"
+          :rx="draft.w / 2"
+          :ry="draft.h / 2"
+          fill="none"
+          :stroke="draft.color"
+          stroke-width="3"
+        />
+        <line
+          v-if="draft?.type === 'arrow'"
+          :x1="draft.x + draft.points[0]"
+          :y1="draft.y + draft.points[1]"
+          :x2="draft.x + draft.points[2]"
+          :y2="draft.y + draft.points[3]"
+          :stroke="draft.color"
+          stroke-width="3"
+        />
+        <template v-for="p in others" :key="'draw-' + p.connId">
+          <path
+            v-if="p.drawing"
+            :d="strokePath(p.drawing)"
+            :fill="p.drawing.color"
+            :opacity="p.drawing.tool === 'highlighter' ? 0.35 : 0.8"
+          />
+        </template>
+      </g>
+    </svg>
+
+    <!-- Other people's pointers and laser dots, with their own clock -->
+    <PointerLayer :others="others" :view="view" :mine="myLaser" />
+
+    <!-- Editing a sticky or a text -->
+    <textarea
+      v-if="editingEl"
+      ref="editor"
+      v-model="editText"
+      class="editor"
+      :class="editingEl.type"
+      :style="editorStyle"
+      :placeholder="w.stickyPlaceholder"
+      :aria-label="w.stickyPlaceholder"
+      maxlength="500"
+      @blur="finishEdit"
+      @keydown.esc.prevent.stop="finishEdit"
+      @keydown.enter.exact.prevent="
+        editingEl?.type === 'text' ? (editText += '\n') : finishEdit()
+      "
+      @keydown.stop
+    />
+
+    <!-- Tools -->
+    <nav
+      v-if="app.canEdit"
+      ref="toolsBar"
+      class="toolbar"
+      :aria-label="app.context.app.name"
+    >
+      <button
+        v-for="t in TOOLS"
+        :key="t.id"
+        type="button"
+        class="tool"
+        :class="{ on: tool === t.id }"
+        :aria-pressed="tool === t.id"
+        :title="w.tools[t.id]"
+        :aria-label="w.tools[t.id]"
+        :aria-expanded="t.id === 'shape' ? shapesOpen : undefined"
+        :data-tool="t.id"
+        @click="pick(t.id)"
+      >
+        <span v-html="t.icon" />
+      </button>
+      <span class="sep" />
+      <button
+        v-for="c in palette"
+        :key="c"
+        type="button"
+        class="swatch"
+        :class="{ on: color === c }"
+        :style="{ background: c }"
+        :title="w.colour"
+        :aria-label="`${w.colour} ${c}`"
+        :aria-pressed="color === c"
+        @click="color = c"
+      />
+      <template v-if="tool === 'pen' || tool === 'highlighter'">
+        <span class="sep" />
+        <button
+          v-for="s in [2, 4, 8, 16]"
+          :key="s"
+          type="button"
+          class="tool width"
+          :class="{ on: width === s }"
+          :title="w.width"
+          :aria-label="`${w.width} ${s}`"
+          @click="width = s"
+        >
+          <span
+            class="width-dot"
+            :style="{
+              width: Math.min(s, 14) + 'px',
+              height: Math.min(s, 14) + 'px',
+            }"
+          />
+        </button>
+      </template>
+      <span v-if="tool === 'vote'" class="votes">{{
+        fill(w.votesLeft, { n: MAX_DOTS - dots.mine.length, max: MAX_DOTS })
+      }}</span>
+    </nav>
+    <div v-else class="banner" role="status">{{ w.viewOnly }}</div>
+
+    <div
+      v-if="shapesOpen"
+      ref="shapesPanel"
+      class="shapes"
+      role="group"
+      :aria-label="w.tools.shape"
+      :style="phone ? undefined : { top: `${shapesTop}px` }"
+      data-test="wb-shapes"
+    >
+      <button
+        v-for="k in SHAPE_KINDS"
+        :key="k"
+        type="button"
+        class="shape"
+        :class="{ on: shapeKind === k }"
+        :aria-pressed="shapeKind === k"
+        :data-test="`wb-shape-${k}`"
+        @click="pickShape(k)"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="24"
+          height="24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          aria-hidden="true"
+        >
+          <path :d="shapePath(k, 3, 4, 18, 16)" stroke-linejoin="round" />
+        </svg>
+        {{ w.shapes[k] }}
+      </button>
+    </div>
+
+    <!-- People, follow, zoom, undo -->
+    <div class="top">
+      <div class="people">
+        <button
+          v-for="p in people"
+          :key="p.userId"
+          type="button"
+          class="avatar"
+          :style="{ background: p.color }"
+          :title="fill(w.follow, { name: p.name })"
+          :aria-label="fill(w.follow, { name: p.name })"
+          @click="followPerson(p.userId)"
+        >
+          {{ initials(p.name) }}
+        </button>
+      </div>
+      <div v-if="followed" class="following" role="status">
+        {{ fill(w.following, { name: followed.name }) }}
+        <button type="button" @click="following = null">
+          {{ w.stopFollowing }}
+        </button>
+      </div>
+      <div class="group">
+        <button
+          v-if="app.canEdit"
+          type="button"
+          class="tool"
+          :title="w.undo"
+          :aria-label="w.undo"
+          :disabled="!undos.length"
+          @click="undo"
+        >
+          <span v-html="ICONS.undo" />
+        </button>
+        <button
+          v-if="app.canEdit"
+          type="button"
+          class="tool"
+          :title="w.redo"
+          :aria-label="w.redo"
+          :disabled="!redos.length"
+          @click="redo"
+        >
+          <span v-html="ICONS.redo" />
+        </button>
+      </div>
+      <div class="group">
+        <button
+          type="button"
+          class="tool"
+          :title="w.zoomOut"
+          :aria-label="w.zoomOut"
+          @click="zoomBy(1 / 1.25)"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          class="zoom"
+          :title="w.fit"
+          :aria-label="w.fit"
+          @click="fitAll"
+        >
+          {{ Math.round(view.zoom * 100) }}%
+        </button>
+        <button
+          type="button"
+          class="tool"
+          :title="w.zoomIn"
+          :aria-label="w.zoomIn"
+          @click="zoomBy(1.25)"
+        >
+          +
+        </button>
+      </div>
+      <div v-if="canShare" class="group">
+        <button
+          type="button"
+          class="tool"
+          :title="w.share"
+          :aria-label="w.share"
+          data-test="wb-share"
+          @click="sharePicture"
+        >
+          <span v-html="ICONS.image" />
+        </button>
+      </div>
+      <div class="group">
+        <button
+          type="button"
+          class="tool"
+          :class="{ on: outlineOpen }"
+          :title="w.outline"
+          :aria-label="w.outline"
+          :aria-pressed="outlineOpen"
+          @click="outlineOpen = !outlineOpen"
+        >
+          <span v-html="ICONS.list" />
+        </button>
+        <button
+          type="button"
+          class="tool"
+          :title="w.shortcuts"
+          :aria-label="w.shortcuts"
+          @click="helpOpen = true"
+        >
+          ?
+        </button>
+      </div>
+    </div>
+
+    <!-- What the selection can change, and Make cards -->
+    <SelectionToolbar
+      v-if="
+        app.canEdit && selectedEls.length && !moving && !preview && !editing
+      "
+      :elements="selectedEls"
+      :at="toolbarAt"
+      :board="size"
+      :w="w"
+      @patch="restyle"
+      @order="reorder"
+      @layout="layout"
+      @lock="toggleLock"
+      @remove="deleteSelected"
+    >
+      <template v-if="selectedStickies.length && canMakeCards">
+        <button
+          type="button"
+          class="act"
+          data-test="wb-make-cards"
+          @click="makeCards"
+        >
+          <span v-html="ICONS.cards" />{{
+            fill(w.makeCards, { n: selectedStickies.length })
+          }}
+        </button>
+        <span class="sep" />
+      </template>
+    </SelectionToolbar>
+
+    <!-- First steps -->
+    <div v-if="showHint" class="hint" role="note">
+      <strong>{{ w.hintTitle }}</strong>
+      <p>{{ phone || coarse ? w.hintTouch : w.hint }}</p>
+    </div>
+
+    <!-- Outline: every note as a list, for keyboards and screen readers -->
+    <aside v-if="outlineOpen" class="outline" :aria-label="w.outline">
+      <header>
+        <strong>{{ w.outline }}</strong>
+        <button
+          type="button"
+          class="tool"
+          :aria-label="w.close"
+          @click="outlineOpen = false"
+        >
+          ×
+        </button>
+      </header>
+      <p
+        v-if="
+          !outlineGroups.some((g) => g.items.length) &&
+          !outlineGroups.some((g) => g.section)
+        "
+        class="muted"
+      >
+        {{ w.outlineEmpty }}
+      </p>
+      <section
+        v-for="(g, i) in outlineGroups"
+        :key="g.section?.id ?? 'rest' + i"
+      >
+        <h3 :style="{ color: g.section?.color }">
+          {{ g.section?.title ?? w.untitled }}
+        </h3>
+        <ul>
+          <li v-for="it in g.items" :key="it.id">
+            <textarea
+              :value="drafts[it.id] ?? it.text"
+              :readonly="!app.canEdit"
+              rows="2"
+              maxlength="500"
+              :style="{
+                borderColor: it.type === 'sticky' ? it.color : undefined,
+              }"
+              @input="
+                (e) => (drafts[it.id] = (e.target as HTMLTextAreaElement).value)
+              "
+              @change="
+                (e) => saveDraft(it.id, (e.target as HTMLTextAreaElement).value)
+              "
+              @keydown.stop
+            />
+            <span v-if="(dots.count.get(it.id) ?? 0) > 0" class="muted">{{
+              fill(w.dots, { n: dots.count.get(it.id)! })
+            }}</span>
+          </li>
+        </ul>
+        <button
+          v-if="app.canEdit"
+          type="button"
+          class="add"
+          @click="addStickyIn(g.section)"
+        >
+          + {{ w.addSticky }}
+        </button>
+      </section>
+    </aside>
+
+    <!-- Shortcuts -->
+    <div
+      v-if="helpOpen"
+      class="help"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="w.shortcutsTitle"
+      @keydown.esc.stop.prevent="helpOpen = false"
+    >
+      <div class="help-card">
+        <header>
+          <strong>{{ w.shortcutsTitle }}</strong>
+          <button
+            ref="helpClose"
+            type="button"
+            class="tool"
+            :aria-label="w.close"
+            @click="helpOpen = false"
+          >
+            ×
+          </button>
+        </header>
+        <dl>
+          <template v-for="[k, d] in w.shortcutList" :key="k">
+            <dt>
+              <kbd>{{ k }}</kbd>
+            </dt>
+            <dd>{{ d }}</dd>
+          </template>
+        </dl>
+      </div>
+    </div>
+
+    <div v-if="toast" class="toast" role="alert">{{ toast }}</div>
+    <div class="sr-only" aria-live="polite">{{ announcement }}</div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
+import type {
+  AppOp,
+  AppPerson,
+  AppPresence,
+  OfficeApp,
+} from "office-app-sdk";
+import {
+  HANDLES,
+  INK_COLORS,
+  TEXT_MAX_W,
+  measureText,
+  cloneAll,
+  fitImage,
+  withGroups,
+  anchors,
+  bindable,
+  nearestSide,
+  resolveArrows,
+  withBoundArrows,
+  type Side,
+  SHAPE_KINDS,
+  labelBox,
+  takesText,
+  type ShapeKind,
+  MIN_SIZE,
+  align,
+  distribute,
+  snap,
+  snapEdge,
+  type AlignHow,
+  type Guide,
+  angleTo,
+  byZ,
+  handlePoint,
+  localBox,
+  resizeBox,
+  resizeRotated,
+  scaleFields,
+  turns,
+  unionBox,
+  type Handle,
+  styleFields,
+  zBack,
+  zFront,
+  MAX_DOTS,
+  STICKY_COLORS,
+  STICKY_SIZE,
+  addPoint,
+  bounds,
+  dotsOf,
+  fit,
+  hit,
+  inverse,
+  newId,
+  overlaps,
+  readingOrder,
+  stickyAt,
+  toBoard,
+  zTop,
+  zoomAt,
+  type Box,
+  type El,
+  type Section,
+  type Sticky,
+  type Stroke,
+  type TextEl,
+  type Tool,
+  type View,
+} from "./board";
+import { fill, words } from "./i18n";
+import { ICONS, TOOLS } from "./icons";
+import {
+  pictureSvg,
+  shapePath,
+  stickyFont,
+  strokePath,
+  textBox,
+  toPng,
+} from "./draw";
+import { createStore, type Live } from "./store";
+import BoardElement from "./BoardElement.vue";
+import SelectionToolbar from "./SelectionToolbar.vue";
+import PointerLayer, { type Other as Pointer } from "./PointerLayer.vue";
+
+const props = defineProps<{ app: OfficeApp }>();
+const app = props.app;
+const w = words(app.context.locale);
+const me = app.context.me;
+
+// ---- Elements -----------------------------------------------------------
+/** Above it, a board of images goes as a PNG, smaller. */
+const MAX_SVG = 300_000;
+const PICTURE_WIDTH = 900;
+const store = createStore(app);
+app.onChange((source, batch) => {
+  if (source === "reset") return store.load();
+  if (source !== "remote" || !batch) return;
+  store.sync(batch.ops.map((o) => o.id));
+  if (batch.userId === me.userId) return;
+  noteRemote(batch.userId, batch.ops);
+  // Their post lands where it says: their drag no longer shows.
+  for (const [connId, o] of othersMap)
+    if (o.userId === batch.userId) clearDrag(connId);
+});
+const els = store.list;
+// White paper whatever the theme: the same picture is shown to everybody.
+app.keepPicture(async () => {
+  const {
+    svg,
+    w: pw,
+    h: ph,
+  } = pictureSvg(liveEls.value as El[], "#1f2937", "#ffffff");
+  return svg.length < MAX_SVG ? svg : toPng(svg, pw, ph, PICTURE_WIDTH);
+});
+const byId = {
+  get value() {
+    return store.map.value;
+  },
+};
+/** While moving or erasing, the elements as they look before they are sent. */
+const moving = ref<{ dx: number; dy: number; ids: Set<string> } | null>(null);
+const erasing = reactive(new Set<string>());
+/** The board's size limit (the manifest's maxBytes), with room for the envelope. */
+const MAX_BOARD_BYTES = 2_000_000;
+/** The box a text being typed takes: its width, or as wide as the line. */
+function grownText(el: TextEl) {
+  const m = measureText(editText.value || " ", el.size, el.w ?? TEXT_MAX_W);
+  return { w: el.w ?? Math.max(160, m.w + el.size), h: m.h + el.size * 0.4 };
+}
+/** The element under the pointer, outlined, and whether a drag would move it. */
+const hovered = ref<string | null>(null);
+const hoverBox = computed(() => {
+  const id = hovered.value;
+  if (!id || selected.value.has(id) || moving.value || preview.value)
+    return null;
+  const el = shown.value.find((e) => e.id === id);
+  if (!el) return null;
+  const b = localBox(el);
+  const rot = (el as { rot?: number }).rot;
+  return {
+    b,
+    tf: rot ? `rotate(${rot} ${b.x + b.w / 2} ${b.y + b.h / 2})` : undefined,
+  };
+});
+const overMovable = computed(
+  () => !!hovered.value && app.canEdit && !isLocked(hovered.value)
+);
+function hoverAt(x: number, y: number) {
+  const h =
+    tool.value === "select" && !spaceDown.value
+      ? (hit(liveEls.value, x, y) as Live | undefined)
+      : undefined;
+  const id = h && h.type !== "dot" ? h.id : null;
+  if (id !== hovered.value) hovered.value = id;
+}
+/** Elements just dropped: they settle with a short ease. */
+const settling = ref(new Set<string>());
+function settle(ids: Iterable<string>) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  settling.value = new Set(ids);
+  setTimeout(() => (settling.value = new Set()), 160);
+}
+/** The kind the Shapes tool draws next. */
+const shapeKind = ref<ShapeKind>("rounded");
+/** The guides a move or a resize lines up with, while it lasts. */
+const guides = ref<Guide[]>([]);
+/** Guides change only when they appear or go, not on every pointer move. */
+function setGuides(g: Guide[]) {
+  if (!g.length && !guides.value.length) return;
+  guides.value = g;
+}
+/** A resize, a turn or a scale in progress: the fields each element shows
+ * before they are sent. */
+const preview = ref<Record<string, Record<string, unknown>> | null>(null);
+/** How each element looks while someone moves or resizes it, me or the
+ * others: never stored, gone once their post lands. */
+const inFlight = computed(() => {
+  const out = new Map<
+    string,
+    { dx: number; dy: number; fields?: Record<string, unknown> }
+  >();
+  const put = (
+    id: string,
+    dx: number,
+    dy: number,
+    fields?: Record<string, unknown>
+  ) => out.set(id, { dx, dy, fields });
+  for (const o of others.value) {
+    if (o.drag) for (const id of o.drag.ids) put(id, o.drag.dx, o.drag.dy);
+    if (o.pv) for (const [id, f] of Object.entries(o.pv)) put(id, 0, 0, f);
+  }
+  if (moving.value)
+    for (const id of moving.value.ids)
+      put(id, moving.value.dx, moving.value.dy);
+  if (preview.value)
+    for (const [id, f] of Object.entries(preview.value)) put(id, 0, 0, f);
+  return out;
+});
+const shown = computed<Live[]>(() =>
+  resolveArrows(
+    els.value
+      .filter((e) => !erasing.has(e.id))
+      .map((e) => {
+        const f = inFlight.value.get(e.id);
+        if (!f) return e;
+        const moved = {
+          ...e,
+          x: e.x + f.dx,
+          y: e.y + f.dy,
+          ...(f.fields ?? {}),
+        };
+        return moved as Live;
+      })
+  )
+);
+/** The stored elements, each bound arrow where it is drawn. */
+const liveEls = computed<Live[]>(() => resolveArrows(els.value));
+/** The element an arrow drawn at (x, y) binds to, if any. */
+function bindTarget(x: number, y: number, skip?: string): Live | undefined {
+  const h = hit(
+    liveEls.value.filter((e) => bindable(e.type) && e.id !== skip),
+    x,
+    y,
+    4 / view.value.zoom
+  );
+  return h as Live | undefined;
+}
+/** The element under the Arrow tool, its anchors shown, the nearest lit. */
+const anchorAt = ref<{ id: string; side: Side } | null>(null);
+const anchorDots = computed(() => {
+  const a = anchorAt.value;
+  const el = a && shown.value.find((e) => e.id === a.id);
+  if (!a || !el) return [];
+  return Object.entries(anchors(el)).map(([side, p]) => ({
+    side,
+    ...p,
+    on: side === a.side,
+  }));
+});
+function hoverAnchor(x: number, y: number, skip?: string) {
+  const t = tool.value === "arrow" ? bindTarget(x, y, skip) : undefined;
+  const next = t ? { id: t.id, side: nearestSide(t, { x, y }) } : null;
+  if (next?.id !== anchorAt.value?.id || next?.side !== anchorAt.value?.side)
+    anchorAt.value = next;
+}
+/** What is drawn: the elements that touch the view, with a margin, so a
+ * large board renders only what can be seen. */
+const visible = computed<Live[]>(() => {
+  const z = view.value.zoom;
+  const m = 400 / z;
+  const box = {
+    x: -view.value.tx / z - m,
+    y: -view.value.ty / z - m,
+    w: size.w / z + 2 * m,
+    h: size.h / z + 2 * m,
+  };
+  return shown.value.filter(
+    (e) => e.type === "section" || overlaps(box, bounds(e))
+  );
+});
+const dots = computed(() => dotsOf(els.value, me.userId));
+
+// ---- View ---------------------------------------------------------------
+const svg = ref<SVGSVGElement | null>(null);
+const view = ref<View>({ tx: 0, ty: 0, zoom: 1 });
+const size = reactive({ w: 0, h: 0 });
+const phone = ref(false);
+const coarse = matchMedia("(pointer: coarse)").matches;
+
+function measure() {
+  const r = svg.value?.getBoundingClientRect();
+  if (!r) return;
+  size.w = r.width;
+  size.h = r.height;
+  phone.value = r.width < 640;
+}
+function fitAll() {
+  view.value = fit(els.value, size.w, size.h);
+}
+function zoomBy(f: number) {
+  view.value = zoomAt(view.value, size.w / 2, size.h / 2, view.value.zoom * f);
+}
+function wheel(e: WheelEvent) {
+  if (e.ctrlKey || e.metaKey) {
+    view.value = zoomAt(
+      view.value,
+      e.offsetX,
+      e.offsetY,
+      view.value.zoom * Math.exp(-e.deltaY / 300)
+    );
+  } else {
+    view.value = {
+      ...view.value,
+      tx: view.value.tx - e.deltaX,
+      ty: view.value.ty - e.deltaY,
+    };
+  }
+  following.value = null;
+  sendView();
+}
+
+// ---- Tools --------------------------------------------------------------
+const tool = ref<Tool>(app.canEdit ? "select" : "select");
+const color = ref(STICKY_COLORS[hashOf(me.userId) % STICKY_COLORS.length]);
+const width = ref(4);
+const palette = computed(() =>
+  tool.value === "sticky" || tool.value === "vote" ? STICKY_COLORS : INK_COLORS
+);
+watch(tool, (t, before) => {
+  const sticky = (x: Tool) => x === "sticky" || x === "vote";
+  if (sticky(t) !== sticky(before))
+    color.value =
+      palette.value[sticky(t) ? hashOf(me.userId) % palette.value.length : 0];
+});
+function pick(t: Tool) {
+  if (!app.canEdit && t !== "select" && t !== "laser") return;
+  const again = tool.value === t;
+  tool.value = t;
+  if (t === "shape" && !(again && shapesOpen.value)) return void openShapes();
+  shapesOpen.value = false;
+  svg.value?.focus();
+}
+
+// The nine shapes, beside their button, or above the tools on a phone.
+const toolsBar = ref<HTMLElement | null>(null);
+const shapesPanel = ref<HTMLElement | null>(null);
+const shapesOpen = ref(false);
+const shapesTop = ref(0);
+async function openShapes() {
+  shapesOpen.value = true;
+  await nextTick();
+  const panel = shapesPanel.value;
+  const button = toolsBar.value?.querySelector('[data-tool="shape"]');
+  if (!panel || !button || !svg.value) return;
+  const r = button.getBoundingClientRect();
+  const y = r.top + r.height / 2 - svg.value.getBoundingClientRect().top;
+  const h = panel.offsetHeight;
+  shapesTop.value = Math.max(8, Math.min(size.h - h - 8, y - h / 2));
+}
+function pickShape(k: ShapeKind) {
+  shapeKind.value = k;
+  shapesOpen.value = false;
+  svg.value?.focus();
+}
+watch(tool, (t) => {
+  if (t !== "shape") shapesOpen.value = false;
+});
+
+// ---- Changes, undo ------------------------------------------------------
+const undos = ref<AppOp[][]>([]);
+const redos = ref<AppOp[][]>([]);
+const toast = ref("");
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** commit applies ops (shown at once), remembers how to undo them, and
+ * sends them in posts of at most 20. */
+async function commit(ops: AppOp[], record = true) {
+  if (!ops.length || !app.canEdit) return;
+  const before = ops.map((op) => inverse(op, strip(byId.value.get(op.id))));
+  if (record) {
+    undos.value.push(before.reverse());
+    if (undos.value.length > 100) undos.value.shift();
+    redos.value = [];
+  }
+  try {
+    for (let i = 0; i < ops.length; i += 20) {
+      const chunk = ops.slice(i, i + 20);
+      // apply shows the ops at once, before it awaits the post.
+      const posted = app.apply(chunk);
+      store.sync(chunk.map((o) => o.id));
+      await posted;
+    }
+  } catch {
+    showToast(w.failed);
+  }
+}
+async function undo() {
+  const ops = undos.value.pop();
+  if (!ops) return;
+  const back = ops.map((op) => inverse(op, strip(byId.value.get(op.id))));
+  redos.value.push(back.reverse());
+  await commit(ops, false);
+}
+async function redo() {
+  const ops = redos.value.pop();
+  if (!ops) return;
+  const back = ops.map((op) => inverse(op, strip(byId.value.get(op.id))));
+  undos.value.push(back.reverse());
+  await commit(ops, false);
+}
+function showToast(text: string) {
+  toast.value = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (toast.value = ""), 4000);
+}
+/** strip drops the in-memory id: the manifest allows only its own fields. */
+function strip(el: Live | undefined): El | undefined {
+  if (!el) return undefined;
+  const rest: Record<string, unknown> = { ...el };
+  delete rest.id;
+  return rest as El;
+}
+const put = (id: string, element: El): AppOp => ({ op: "put", id, element });
+
+// ---- Selection ----------------------------------------------------------
+const selected = ref(new Set<string>());
+const selectedBoxes = computed(() =>
+  shown.value
+    .filter((e) => selected.value.has(e.id))
+    .map((e) => ({ id: e.id, ...bounds(e) }))
+);
+/** The selected elements as they are, dots left out. */
+const selectedEls = computed(() =>
+  els.value.filter((e) => selected.value.has(e.id) && e.type !== "dot")
+);
+/** The middle of the selection toolbar, above the selection and kept in the
+ * frame; at the bottom on a phone (null). */
+const toolbarAt = computed(() => {
+  if (phone.value || !selectedBoxes.value.length) return null;
+  const z = view.value.zoom;
+  const x0 = Math.min(...selectedBoxes.value.map((b) => b.x));
+  const x1 = Math.max(...selectedBoxes.value.map((b) => b.x + b.w));
+  const y0 = Math.min(...selectedBoxes.value.map((b) => b.y));
+  const cx = ((x0 + x1) / 2) * z + view.value.tx;
+  const top = y0 * z + view.value.ty - 56;
+  return {
+    x: cx,
+    y: Math.max(56, Math.min(size.h - 56, top)),
+  };
+});
+/** One style change for every selected element that takes it, in one post. */
+function restyle(fields: Record<string, unknown>) {
+  const ops = selectedEls.value.flatMap((e) => {
+    const own = Object.fromEntries(
+      Object.entries(fields).filter(([k]) =>
+        styleFields(e.type).includes(k as never)
+      )
+    );
+    return Object.keys(own).length
+      ? [{ op: "patch", id: e.id, fields: own } as AppOp]
+      : [];
+  });
+  void commit(ops);
+}
+/** Bring the selection to the front or send it to the back, keeping its order. */
+function reorder(where: "front" | "back") {
+  const sel = [...selectedEls.value].sort(byZ);
+  const zs = where === "front" ? zFront(sel.length) : zBack(sel.length);
+  void commit(
+    sel.map(
+      (e, i) => ({ op: "patch", id: e.id, fields: { z: zs[i] } }) as AppOp
+    )
+  );
+}
+/** Each selected element's outline, in its own rotation. */
+const outlines = computed(() =>
+  shown.value
+    .filter((e) => selected.value.has(e.id))
+    .map((e) => {
+      const b = localBox(e);
+      const rot = (e as { rot?: number }).rot;
+      return {
+        id: e.id,
+        locked: !!(e as { locked?: boolean }).locked,
+        b,
+        tf: rot
+          ? `rotate(${rot} ${b.x + b.w / 2} ${b.y + b.h / 2})`
+          : undefined,
+      };
+    })
+);
+/** The handles: one element that turns gets its own 8 and a rotate handle;
+ * several (or a stroke, an arrow) get the 8 of the box around them. */
+const frame = computed(() => {
+  if (
+    !app.canEdit ||
+    !selected.value.size ||
+    moving.value ||
+    selectionLocked.value
+  )
+    return null;
+  const sel = shown.value.filter(
+    (e) => selected.value.has(e.id) && e.type !== "dot"
+  );
+  if (!sel.length) return null;
+  if (sel.length === 1 && turns(sel[0].type)) {
+    const el = sel[0];
+    const box = localBox(el);
+    const rot = (el as { rot?: number }).rot ?? 0;
+    const hs = el.type === "text" ? (["e", "w"] as Handle[]) : HANDLES;
+    return {
+      ids: [el.id],
+      box,
+      rot,
+      many: false,
+      rotate: true,
+      tf: rot
+        ? `rotate(${rot} ${box.x + box.w / 2} ${box.y + box.h / 2})`
+        : undefined,
+      handles: hs.map((h) => ({ h, ...handlePoint(box, h) })),
+    };
+  }
+  const box = unionBox(sel.map(bounds));
+  return {
+    ids: sel.map((e) => e.id),
+    box,
+    rot: 0,
+    many: sel.length > 1,
+    rotate: false,
+    tf: undefined,
+    handles: HANDLES.map((h) => ({ h, ...handlePoint(box, h) })),
+  };
+});
+function select(ids: string[], add = false) {
+  const next = new Set(add ? selected.value : []);
+  for (const id of withGroups(ids, els.value as El[])) {
+    if (add && next.has(id)) next.delete(id);
+    else next.add(id);
+  }
+  selected.value = next;
+}
+function deleteSelected() {
+  const ids = [...selected.value].filter(
+    (id) => byId.value.has(id) && !isLocked(id)
+  );
+  if (!ids.length) return;
+  const dotIds = els.value
+    .filter(
+      (e) => e.type === "dot" && ids.includes((e as { target: string }).target)
+    )
+    .map((e) => e.id);
+  selected.value = new Set();
+  void commit(
+    withBoundArrows([...ids, ...dotIds], els.value as El[]).map(
+      (id) => ({ op: "del", id }) as AppOp
+    )
+  );
+}
+function nudge(dx: number, dy: number) {
+  const ops = [...selected.value].flatMap((id) => {
+    const el = isLocked(id) ? undefined : byId.value.get(id);
+    return el
+      ? [
+          {
+            op: "patch",
+            id,
+            fields: { x: Math.round(el.x + dx), y: Math.round(el.y + dy) },
+          } as AppOp,
+        ]
+      : [];
+  });
+  void commit(ops);
+}
+function duplicate() {
+  pasteCopies(selectedLive(), 24);
+}
+/** The selection as drawn: bound arrows where they are. */
+function selectedLive(): El[] {
+  return liveEls.value.filter((e) => selected.value.has(e.id)) as El[];
+}
+/** Puts copies of elements on the board, offset, selected, in one post. */
+function pasteCopies(src: El[], offset: number) {
+  const copies = cloneAll(src, offset, offset, newId, zTop, me.userId);
+  if (!copies.length) return;
+  void commit(copies.map((c) => put(c.id, c.el))).then(
+    () => (selected.value = new Set(copies.map((c) => c.id)))
+  );
+}
+
+// ---- Clipboard, groups, locks -------------------------------
+/** What Ctrl+C took, and how many times it was pasted (each paste steps on). */
+let clip: El[] = [];
+let clipText = "";
+let pastes = 0;
+/** Ctrl+V waits for the browser's paste event; without one, it pastes the copy. */
+let pasteFallback: ReturnType<typeof setTimeout> | undefined;
+function copySelected() {
+  clip = selectedLive().filter((e) => e.type !== "dot");
+  clipText = clip
+    .map((e) => (e as { text?: string }).text ?? "")
+    .filter(Boolean)
+    .join("\n");
+  pastes = 0;
+}
+function pasteClip() {
+  if (!clip.length) return;
+  pastes++;
+  pasteCopies(clip, 24 * pastes);
+}
+function onCopy(e: ClipboardEvent) {
+  if (editing.value || !selected.value.size) return;
+  copySelected();
+  if (clipText) e.clipboardData?.setData("text/plain", clipText);
+  e.preventDefault();
+}
+function onPaste(e: ClipboardEvent) {
+  if (
+    editing.value ||
+    !app.canEdit ||
+    (e.target as HTMLElement)?.tagName === "TEXTAREA"
+  )
+    return;
+  clearTimeout(pasteFallback);
+  e.preventDefault();
+  const file = [...(e.clipboardData?.files ?? [])].find((f) =>
+    /^image\/(png|jpeg|gif|webp)$/.test(f.type)
+  );
+  if (file) return void addImage(file);
+  const text = e.clipboardData?.getData("text/plain") ?? "";
+  if (clip.length && (!text || text === clipText)) return pasteClip();
+  if (text.trim()) {
+    const c = viewCentre();
+    void addSticky(
+      c.x - STICKY_SIZE / 2,
+      c.y - STICKY_SIZE / 2,
+      false,
+      text.trim().slice(0, 500)
+    );
+  }
+}
+function viewCentre() {
+  const z = view.value.zoom;
+  return {
+    x: (size.w / 2 - view.value.tx) / z,
+    y: (size.h / 2 - view.value.ty) / z,
+  };
+}
+/** A pasted image, at most 1600 px, as PNG or JPEG, if the board has room. */
+async function addImage(file: Blob) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const fit = fitImage(bmp.width, bmp.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = fit.w;
+    canvas.height = fit.h;
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0, fit.w, fit.h);
+    const png = canvas.toDataURL("image/png");
+    const jpeg = canvas.toDataURL("image/jpeg", 0.85);
+    const src =
+      file.type === "image/png" && png.length <= jpeg.length * 1.5 ? png : jpeg;
+    const used = JSON.stringify(els.value).length;
+    if (src.length > 1_500_000 || used + src.length > MAX_BOARD_BYTES)
+      return showToast(w.imageTooBig);
+    const c = viewCentre();
+    const shown = fitImage(fit.w, fit.h, 480);
+    const id = newId("image");
+    await commit([
+      put(id, {
+        type: "image",
+        src,
+        x: Math.round(c.x - shown.w / 2),
+        y: Math.round(c.y - shown.h / 2),
+        w: shown.w,
+        h: shown.h,
+        z: zTop(),
+        author: me.userId,
+      } as El),
+    ]);
+    selected.value = new Set([id]);
+  } catch {
+    showToast(w.imageUnreadable);
+  }
+}
+function isLocked(id: string) {
+  return !!(byId.value.get(id) as { locked?: boolean } | undefined)?.locked;
+}
+/** Ctrl+G groups the selection; Ctrl+Shift+G takes it apart. */
+function group(apart: boolean) {
+  const sel = [...selected.value]
+    .map((id) => byId.value.get(id))
+    .filter(Boolean) as Live[];
+  if (apart) {
+    const grouped = sel.filter((e) => (e as { group?: string }).group);
+    if (!grouped.length) return;
+    void commit(
+      grouped.map((e) => {
+        const rest = { ...strip(e) } as El & { group?: string };
+        delete rest.group;
+        return put(e.id, rest as El);
+      })
+    );
+    return;
+  }
+  if (sel.length < 2) return;
+  const g = newId("g");
+  void commit(
+    sel.map((e) => ({ op: "patch", id: e.id, fields: { group: g } }) as AppOp)
+  );
+}
+/** Lock the selection, or unlock it when any of it is locked. */
+function toggleLock() {
+  const ids = [...selected.value].filter((id) => byId.value.has(id));
+  const lock = !ids.some(isLocked);
+  void commit(
+    ids.map((id) => ({ op: "patch", id, fields: { locked: lock } }) as AppOp)
+  );
+}
+const selectionLocked = computed(() => [...selected.value].some(isLocked));
+
+// ---- Editing text -------------------------------------------------------
+const editing = ref<string | null>(null);
+const editText = ref("");
+const editor = ref<HTMLTextAreaElement | null>(null);
+const editingEl = computed(
+  () =>
+    (editing.value ? byId.value.get(editing.value) : undefined) as
+      | Sticky
+      | TextEl
+      | undefined
+);
+const editorStyle = computed(() => {
+  const el = editingEl.value;
+  if (!el) return {};
+  const z = view.value.zoom;
+  if (el.type !== "sticky" && el.type !== "text") {
+    // Text inside a shape, or an arrow's label.
+    const o = el as El & { kind?: string; size?: number };
+    const b =
+      o.type === "arrow"
+        ? labelBox(o)
+        : textBox(
+            o.type === "shape" ? (o.kind ?? "rect") : o.type,
+            localBox(o)
+          );
+    return {
+      left: `${b.x * z + view.value.tx}px`,
+      top: `${b.y * z + view.value.ty}px`,
+      width: `${b.w * z}px`,
+      height: `${b.h * z}px`,
+      fontSize: `${(o.size ?? 18) * z}px`,
+      background: "hsl(var(--background) / 0.85)",
+      color: "hsl(var(--foreground))",
+      textAlign: "center" as const,
+    };
+  }
+  // Exactly over the element at any zoom and rotation; a text
+  // grows with what is typed.
+  const own = localBox(el);
+  const b = el.type === "text" ? { ...own, ...grownText(el) } : own;
+  const rot = (el as { rot?: number }).rot ?? 0;
+  return {
+    left: `${b.x * z + view.value.tx}px`,
+    top: `${b.y * z + view.value.ty}px`,
+    width: `${b.w * z}px`,
+    height: `${b.h * z}px`,
+    fontSize: `${(el.type === "sticky" ? (el.size ?? stickyFont(el)) : el.size) * z}px`,
+    background: el.type === "sticky" ? el.color : "transparent",
+    color: el.type === "text" ? el.color : "#1a1a1a",
+    transform: rot ? `rotate(${rot}deg)` : undefined,
+    padding: el.type === "sticky" ? `${14 * z}px` : `0 ${2 * z}px`,
+  };
+});
+async function startEdit(id: string) {
+  const el = byId.value.get(id);
+  if (!el || !takesText(el.type) || !app.canEdit || isLocked(id)) return;
+  editing.value = id;
+  editText.value = (el as { text?: string }).text ?? "";
+  await nextTick();
+  editor.value?.focus();
+  editor.value?.select();
+}
+function finishEdit() {
+  const id = editing.value;
+  if (!id) return;
+  editing.value = null;
+  const el = byId.value.get(id);
+  const text = editText.value.trim();
+  if (el?.type === "text" && !text) void commit([{ op: "del", id }]);
+  else if (
+    el &&
+    takesText(el.type) &&
+    ((el as { text?: string }).text ?? "") !== editText.value
+  )
+    setText(id, editText.value);
+  svg.value?.focus();
+}
+function setText(id: string, text: string) {
+  const first = fresh === id;
+  fresh = null;
+  void commit(
+    [{ op: "patch", id, fields: { text: text.slice(0, 500) } }],
+    !first
+  );
+}
+
+// ---- Making things ------------------------------------------------------
+/** As in draw.io: what was just made is selected and the tool goes back to
+ * Select. Pen, highlighter, eraser, dots and laser stay on: they are used in runs. */
+const ONE_SHOT: Tool[] = [
+  "sticky",
+  "text",
+  "rect",
+  "ellipse",
+  "shape",
+  "arrow",
+];
+function justMade(id: string) {
+  selected.value = new Set([id]);
+  if (ONE_SHOT.includes(tool.value)) tool.value = "select";
+}
+/** The sticky or text just made: its first words undo with it, in one step. */
+let fresh: string | null = null;
+async function addSticky(x: number, y: number, edit = true, text = "") {
+  const id = newId("st");
+  fresh = id;
+  await commit([
+    put(id, {
+      type: "sticky",
+      x: Math.round(x),
+      y: Math.round(y),
+      w: STICKY_SIZE,
+      h: STICKY_SIZE,
+      z: zTop(),
+      text,
+      color:
+        tool.value === "sticky"
+          ? color.value
+          : STICKY_COLORS[hashOf(me.userId) % STICKY_COLORS.length],
+      author: me.userId,
+    }),
+  ]);
+  justMade(id);
+  if (edit) void startEdit(id);
+}
+function addStickyAtCenter() {
+  const c = toBoard(view.value, size.w / 2, size.h / 2);
+  void addSticky(
+    c.x - STICKY_SIZE / 2 + jitter(),
+    c.y - STICKY_SIZE / 2 + jitter()
+  );
+}
+/** addStickyIn puts a sticky in the next free place of a section. */
+function addStickyIn(section?: Section) {
+  if (!section) return addStickyAtCenter();
+  const gap = 20,
+    size2 = STICKY_SIZE;
+  const cols = Math.max(1, Math.floor((section.w - gap) / (size2 + gap)));
+  const taken = els.value.filter((e) => e.type === "sticky").map(bounds);
+  for (let i = 0; i < 60; i++) {
+    const x = section.x + gap + (i % cols) * (size2 + gap);
+    const y = section.y + 60 + Math.floor(i / cols) * (size2 + gap);
+    const box = { x: x + 2, y: y + 2, w: size2 - 4, h: size2 - 4 };
+    if (!taken.some((t) => overlaps(t, box)))
+      return void addSticky(x, y, !outlineOpen.value);
+  }
+  void addSticky(section.x + gap, section.y + 60, !outlineOpen.value);
+}
+async function addText(x: number, y: number) {
+  const id = newId("tx");
+  fresh = id;
+  await commit([
+    put(id, {
+      type: "text",
+      x: Math.round(x),
+      y: Math.round(y),
+      z: zTop(),
+      text: "",
+      size: 24,
+      color: color.value,
+      author: me.userId,
+    } as TextEl),
+  ]);
+  justMade(id);
+  void startEdit(id);
+}
+function toggleDot(x: number, y: number) {
+  const s = stickyAt(els.value, x, y);
+  if (!s) return;
+  const sid = s.id as string;
+  const own = dots.value.mine.find((d) => d.target === sid);
+  if (own) return void commit([{ op: "del", id: own.id as string }]);
+  if (dots.value.mine.length >= MAX_DOTS)
+    return showToast(fill(w.votesLeft, { n: 0, max: MAX_DOTS }));
+  const n = dots.value.count.get(sid) ?? 0;
+  void commit([
+    put(
+      `dot:${me.userId.replace(/[^A-Za-z0-9_-]/g, "_")}:${sid}`.slice(0, 80),
+      {
+        type: "dot",
+        target: sid,
+        x: Math.round(s.x + 24 + (n % 6) * 26),
+        y: Math.round(s.y + s.h - 20),
+        z: zTop(),
+        color: me.color.match(/^#[0-9a-fA-F]{6}$/) ? me.color : "#1e2b43",
+        author: me.userId,
+      } as El
+    ),
+  ]);
+}
+
+// ---- Pointer ------------------------------------------------------------
+type Drag =
+  | {
+      kind: "pan";
+      sx: number;
+      sy: number;
+      tx: number;
+      ty: number;
+      tap?: { x: number; y: number };
+    }
+  | { kind: "move"; x0: number; y0: number; ids: Set<string> }
+  | {
+      kind: "transform";
+      handle: Handle | "rotate";
+      x0: number;
+      y0: number;
+      box: Box;
+      rot: number;
+      single: boolean;
+      orig: Live[];
+    }
+  | { kind: "marquee" }
+  | { kind: "draw" }
+  | { kind: "shape"; x0: number; y0: number }
+  | { kind: "erase" }
+  | { kind: "laser" }
+  | {
+      kind: "pinch";
+      d0: number;
+      z0: number;
+      mid: { x: number; y: number };
+      v0: View;
+    };
+let drag: Drag | null = null;
+const pointers = new Map<number, { x: number; y: number }>();
+const draft = shallowRef<
+  | ((Stroke | (El & { w: number; h: number }) | El) & Record<string, unknown>)
+  | null
+>(null);
+const marquee = ref<{ x0: number; y0: number; x1: number; y1: number } | null>(
+  null
+);
+const spaceDown = ref(false);
+const myLaser = ref<{ x: number; y: number; at: number } | null>(null);
+
+function point(e: PointerEvent) {
+  const r = svg.value!.getBoundingClientRect();
+  const sx = e.clientX - r.left,
+    sy = e.clientY - r.top;
+  return { sx, sy, ...toBoard(view.value, sx, sy) };
+}
+
+function down(e: PointerEvent) {
+  shapesOpen.value = false;
+  if (editing.value) finishEdit();
+  svg.value?.setPointerCapture(e.pointerId);
+  const p = point(e);
+  pointers.set(e.pointerId, { x: p.sx, y: p.sy });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    drag = {
+      kind: "pinch",
+      d0: Math.hypot(a.x - b.x, a.y - b.y),
+      z0: view.value.zoom,
+      mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      v0: { ...view.value },
+    };
+    draft.value = null;
+    return;
+  }
+  const touch = e.pointerType === "touch";
+  const t = !app.canEdit && tool.value !== "laser" ? "select" : tool.value;
+  if (e.button === 1 || spaceDown.value) return startPan(p);
+  following.value = null;
+
+  if (frame.value && (e.target as Element).getAttribute?.("data-handle")) {
+    const f = frame.value;
+    drag = {
+      kind: "transform",
+      handle: (e.target as Element).getAttribute("data-handle") as
+        | Handle
+        | "rotate",
+      x0: p.x,
+      y0: p.y,
+      box: { ...f.box },
+      rot: f.rot,
+      single: !f.many && f.rotate,
+      orig: f.ids.map((id) => byId.value.get(id)!).filter(Boolean),
+    };
+    return;
+  }
+  switch (t) {
+    case "select": {
+      const h = hit(liveEls.value, p.x, p.y);
+      if (h && app.canEdit) {
+        if (!selected.value.has(h.id as string))
+          select([h.id as string], e.shiftKey);
+        else if (e.shiftKey) select([h.id as string], true);
+        const free = [...selected.value].filter((id) => !isLocked(id));
+        drag = { kind: "move", x0: p.x, y0: p.y, ids: new Set(free) };
+      } else if (touch || !app.canEdit) {
+        if (!e.shiftKey) selected.value = new Set();
+        startPan(p);
+      } else {
+        if (!e.shiftKey) selected.value = new Set();
+        drag = { kind: "marquee" };
+        marquee.value = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+      }
+      return;
+    }
+    case "pen":
+    case "highlighter": {
+      const points: number[] = [];
+      addPoint(points, 0, 0);
+      draft.value = {
+        type: "stroke",
+        x: Math.round(p.x),
+        y: Math.round(p.y),
+        z: zTop(),
+        points,
+        width:
+          t === "highlighter" ? Math.max(12, width.value * 3) : width.value,
+        tool: t,
+        color: color.value,
+        author: me.userId,
+      };
+      drag = { kind: "draw" };
+      return;
+    }
+    case "eraser":
+      drag = { kind: "erase" };
+      eraseAt(p.x, p.y);
+      return;
+    case "shape":
+      draft.value = {
+        type: "shape",
+        kind: shapeKind.value,
+        x: p.x,
+        y: p.y,
+        w: 0,
+        h: 0,
+        z: zTop(),
+        color: color.value,
+        author: me.userId,
+      };
+      drag = { kind: "shape", x0: p.x, y0: p.y };
+      return;
+    case "rect":
+    case "ellipse":
+      draft.value = {
+        type: t,
+        x: p.x,
+        y: p.y,
+        w: 0,
+        h: 0,
+        z: zTop(),
+        color: color.value,
+        author: me.userId,
+      };
+      drag = { kind: "shape", x0: p.x, y0: p.y };
+      return;
+    case "arrow": {
+      const src = bindTarget(p.x, p.y);
+      draft.value = {
+        type: "arrow",
+        x: Math.round(p.x),
+        y: Math.round(p.y),
+        points: [0, 0, 0, 0],
+        z: zTop(),
+        color: color.value,
+        author: me.userId,
+        ...(src ? { from: src.id } : {}),
+      };
+      drag = { kind: "shape", x0: p.x, y0: p.y };
+      return;
+    }
+    case "laser":
+      drag = { kind: "laser" };
+      laserAt(p.x, p.y);
+      return;
+    default:
+      // sticky, text, vote: a tap acts, a drag on a phone moves around.
+      drag = {
+        kind: "pan",
+        sx: p.sx,
+        sy: p.sy,
+        tx: view.value.tx,
+        ty: view.value.ty,
+        tap: { x: p.x, y: p.y },
+      };
+  }
+}
+
+function startPan(p: { sx: number; sy: number }) {
+  drag = {
+    kind: "pan",
+    sx: p.sx,
+    sy: p.sy,
+    tx: view.value.tx,
+    ty: view.value.ty,
+  };
+}
+
+function move(e: PointerEvent) {
+  const p = point(e);
+  if (pointers.has(e.pointerId))
+    pointers.set(e.pointerId, { x: p.sx, y: p.sy });
+  sendCursor(p.x, p.y, presenceOf(drag));
+  if (!drag) hoverAt(p.x, p.y);
+  if (!drag || drag.kind === "shape")
+    hoverAnchor(p.x, p.y, (draft.value as { from?: string } | null)?.from);
+  if (!drag) return;
+  switch (drag.kind) {
+    case "pinch": {
+      const [a, b] = [...pointers.values()];
+      if (!a || !b) return;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const v = zoomAt(
+        drag.v0,
+        drag.mid.x,
+        drag.mid.y,
+        drag.z0 * (d / (drag.d0 || 1))
+      );
+      view.value = {
+        ...v,
+        tx: v.tx + mid.x - drag.mid.x,
+        ty: v.ty + mid.y - drag.mid.y,
+      };
+      return;
+    }
+    case "pan":
+      if (drag.tap && Math.hypot(p.sx - drag.sx, p.sy - drag.sy) > 6)
+        drag.tap = undefined;
+      if (!drag.tap)
+        view.value = {
+          ...view.value,
+          tx: drag.tx + p.sx - drag.sx,
+          ty: drag.ty + p.sy - drag.sy,
+        };
+      sendView();
+      return;
+    case "move": {
+      let dx = p.x - drag.x0,
+        dy = p.y - drag.y0;
+      let found: Guide[] = [];
+      if (!e.altKey) {
+        // Line up with the nearest edge or centre; Alt turns it off.
+        const start = unionBox(
+          [...drag.ids]
+            .map((id) => byId.value.get(id))
+            .filter(Boolean)
+            .map((el) => bounds(el!))
+        );
+        const sn = snap(
+          { ...start, x: start.x + dx, y: start.y + dy },
+          snapTargets(drag.ids),
+          view.value.zoom
+        );
+        dx += sn.dx;
+        dy += sn.dy;
+        found = sn.guides;
+      }
+      setGuides(found);
+      moving.value = { dx, dy, ids: drag.ids };
+      return;
+    }
+    case "transform":
+      preview.value = transformed(drag, p.x, p.y, e.shiftKey, e.altKey);
+      return;
+    case "marquee":
+      if (marquee.value) marquee.value = { ...marquee.value, x1: p.x, y1: p.y };
+      return;
+    case "draw": {
+      const d = draft.value as Stroke;
+      if (addPoint(d.points, p.x - d.x, p.y - d.y)) {
+        draft.value = { ...d, points: d.points };
+        sendDrawing(d);
+      }
+      return;
+    }
+    case "shape": {
+      const d = draft.value!;
+      if (d.type === "arrow")
+        draft.value = {
+          ...d,
+          points: [0, 0, Math.round(p.x - d.x), Math.round(p.y - d.y)],
+        } as never;
+      else
+        draft.value = {
+          ...d,
+          x: Math.min(drag.x0, p.x),
+          y: Math.min(drag.y0, p.y),
+          w: Math.abs(p.x - drag.x0),
+          h: Math.abs(p.y - drag.y0),
+        } as never;
+      return;
+    }
+    case "erase":
+      eraseAt(p.x, p.y);
+      return;
+    case "laser":
+      laserAt(p.x, p.y);
+  }
+}
+
+function up(e: PointerEvent) {
+  pointers.delete(e.pointerId);
+  const d = drag;
+  drag = null;
+  if (!d) return;
+  const p = point(e);
+  switch (d.kind) {
+    case "pinch":
+      return;
+    case "pan":
+      if (d.tap) {
+        if (tool.value === "sticky")
+          void addSticky(d.tap.x - STICKY_SIZE / 2, d.tap.y - STICKY_SIZE / 2);
+        else if (tool.value === "text") void addText(d.tap.x, d.tap.y - 12);
+        else if (tool.value === "vote") toggleDot(d.tap.x, d.tap.y);
+      }
+      return;
+    case "move": {
+      const m = moving.value;
+      moving.value = null;
+      guides.value = [];
+      if (m) settle(m.ids);
+      app.sendPresence({ drag: null, pv: null });
+      if (!m || (Math.abs(m.dx) < 1 && Math.abs(m.dy) < 1)) return;
+      const ids = new Set(m.ids);
+      // A section carries what is in it; a sticky carries its dots.
+      for (const id of m.ids) {
+        const el = byId.value.get(id);
+        if (el?.type === "section")
+          for (const o of els.value)
+            if (
+              o.type !== "section" &&
+              overlaps(bounds(el), bounds(o)) &&
+              insideBox(bounds(el), bounds(o))
+            )
+              ids.add(o.id);
+      }
+      for (const o of els.value)
+        if (o.type === "dot" && ids.has((o as { target: string }).target))
+          ids.add(o.id);
+      void commit(
+        [...ids].flatMap((id) => {
+          const el = byId.value.get(id);
+          return el
+            ? [
+                {
+                  op: "patch",
+                  id,
+                  fields: {
+                    x: Math.round(el.x + m.dx),
+                    y: Math.round(el.y + m.dy),
+                  },
+                } as AppOp,
+              ]
+            : [];
+        })
+      );
+      return;
+    }
+    case "transform": {
+      const pv = preview.value;
+      preview.value = null;
+      guides.value = [];
+      if (pv) settle(Object.keys(pv));
+      app.sendPresence({ drag: null, pv: null });
+      if (pv)
+        void commit(
+          Object.entries(pv).map(
+            ([id, fields]) => ({ op: "patch", id, fields }) as AppOp
+          )
+        );
+      return;
+    }
+    case "marquee": {
+      const m = marquee.value;
+      marquee.value = null;
+      if (!m) return;
+      const box = {
+        x: Math.min(m.x0, m.x1),
+        y: Math.min(m.y0, m.y1),
+        w: Math.abs(m.x1 - m.x0),
+        h: Math.abs(m.y1 - m.y0),
+      };
+      if (box.w < 3 && box.h < 3) return;
+      select(
+        els.value
+          .filter(
+            (e) =>
+              e.type !== "dot" &&
+              e.type !== "section" &&
+              insideBox(box, bounds(e))
+          )
+          .map((e) => e.id),
+        e.shiftKey
+      );
+      return;
+    }
+    case "draw": {
+      const s = draft.value as Stroke;
+      draft.value = null;
+      sendDrawing(null);
+      if (s.points.length >= 2)
+        void commit([
+          put(newId("sk"), {
+            ...s,
+            points: s.points.length === 2 ? [0, 0, 1, 1] : s.points,
+          }),
+        ]);
+      return;
+    }
+    case "shape": {
+      const s = draft.value!;
+      draft.value = null;
+      if (s.type === "arrow") {
+        const pts = (s as { points: number[] }).points;
+        anchorAt.value = null;
+        if (Math.hypot(pts[2], pts[3]) < 8) return;
+        const from = (s as { from?: string }).from;
+        const dst = bindTarget(p.x, p.y, from);
+        const id = newId("ar");
+        void commit([put(id, (dst ? { ...s, to: dst.id } : s) as El)]);
+        justMade(id);
+      } else {
+        const sh = s as El & { w: number; h: number };
+        const small = sh.w < 8 && sh.h < 8;
+        const id = newId(sh.type);
+        void commit([
+          put(id, {
+            ...sh,
+            x: Math.round(small ? p.x - 60 : sh.x),
+            y: Math.round(small ? p.y - 40 : sh.y),
+            w: Math.round(small ? 120 : sh.w),
+            h: Math.round(small ? 80 : sh.h),
+          } as El),
+        ]);
+        justMade(id);
+      }
+      return;
+    }
+    case "erase": {
+      const ids = withBoundArrows([...erasing], els.value as El[]);
+      erasing.clear();
+      if (ids.length)
+        void commit(ids.map((id) => ({ op: "del", id }) as AppOp));
+      return;
+    }
+  }
+}
+
+function cancel(e: PointerEvent) {
+  pointers.delete(e.pointerId);
+  drag = null;
+  draft.value = null;
+  moving.value = null;
+  preview.value = null;
+  guides.value = [];
+  marquee.value = null;
+  erasing.clear();
+  sendDrawing(null);
+}
+
+function dblclick(e: MouseEvent) {
+  const p = toBoard(view.value, e.offsetX, e.offsetY);
+  const h = hit(liveEls.value, p.x, p.y);
+  if (h && takesText(h.type)) void startEdit(h.id as string);
+  else if (!h && app.canEdit && tool.value === "select")
+    void addSticky(p.x - STICKY_SIZE / 2, p.y - STICKY_SIZE / 2);
+}
+
+const insideBox = (outer: Box, inner: Box) =>
+  inner.x >= outer.x &&
+  inner.y >= outer.y &&
+  inner.x + inner.w <= outer.x + outer.w &&
+  inner.y + inner.h <= outer.y + outer.h;
+
+function eraseAt(x: number, y: number) {
+  const h = hit(
+    liveEls.value.filter((e) => !erasing.has(e.id) && e.type !== "section"),
+    x,
+    y,
+    8 / view.value.zoom
+  );
+  if (h) erasing.add(h.id as string);
+}
+
+// ---- Keyboard -----------------------------------------------------------
+const KEYS: Record<string, Tool> = {
+  v: "select",
+  p: "pen",
+  h: "highlighter",
+  e: "eraser",
+  n: "sticky",
+  t: "text",
+  r: "rect",
+  o: "ellipse",
+  s: "shape",
+  a: "arrow",
+  d: "vote",
+  l: "laser",
+};
+function onKey(e: KeyboardEvent) {
+  if (editing.value || (e.target as HTMLElement).tagName === "TEXTAREA") return;
+  const mod = e.ctrlKey || e.metaKey;
+  const k = e.key.toLowerCase();
+  if (mod && k === "z")
+    return void (e.preventDefault(), e.shiftKey ? redo() : undo());
+  if (mod && k === "y") return void (e.preventDefault(), redo());
+  if (mod && k === "a")
+    return void (e.preventDefault(),
+    select(
+      els.value
+        .filter((x) => x.type !== "dot" && x.type !== "section")
+        .map((x) => x.id)
+    ));
+  if (mod && k === "d") return void (e.preventDefault(), duplicate());
+  if (mod && k === "c") return copySelected();
+  if (mod && k === "x") {
+    copySelected();
+    return deleteSelected();
+  }
+  if (mod && k === "v") {
+    clearTimeout(pasteFallback);
+    pasteFallback = setTimeout(pasteClip, 120);
+    return;
+  }
+  if (mod && k === "g") return void (e.preventDefault(), group(e.shiftKey));
+  if (mod) return;
+  if (e.key === " ") return void (e.preventDefault(), (spaceDown.value = true));
+  if (e.key === "Escape" && shapesOpen.value) {
+    e.preventDefault();
+    shapesOpen.value = false;
+    return svg.value?.focus();
+  }
+  if (e.key === "Escape") {
+    if (helpOpen.value || selected.value.size || tool.value !== "select") {
+      e.preventDefault();
+      helpOpen.value = false;
+      selected.value = new Set();
+      tool.value = "select";
+    }
+    return;
+  }
+  if ((e.key === "Delete" || e.key === "Backspace") && selected.value.size)
+    return void (e.preventDefault(), deleteSelected());
+  if (e.key === "Enter" && selected.value.size === 1)
+    return void (e.preventDefault(), startEdit([...selected.value][0]));
+  const arrows: Record<string, [number, number]> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+  if (arrows[e.key] && selected.value.size) {
+    e.preventDefault();
+    const s = e.shiftKey ? 50 : 10;
+    return nudge(arrows[e.key][0] * s, arrows[e.key][1] * s);
+  }
+  if (e.key === "+" || e.key === "=") return zoomBy(1.25);
+  if (e.key === "-") return zoomBy(1 / 1.25);
+  if (e.key === "0") return fitAll();
+  if (e.key === "?") return void (helpOpen.value = true);
+  if (k === "n" && app.canEdit) {
+    tool.value = "sticky";
+    return addStickyAtCenter();
+  }
+  if (KEYS[k]) pick(KEYS[k]);
+}
+function onKeyUp(e: KeyboardEvent) {
+  if (e.key === " ") spaceDown.value = false;
+}
+
+// ---- Presence, people, follow ------------------------------------------
+interface Other extends Pointer {
+  viewport?: { cx: number; cy: number; zoom: number };
+  /** Elements they are moving, and by how much; one they are resizing. */
+  drag?: { ids: string[]; dx: number; dy: number };
+  pv?: Record<string, Record<string, unknown>>;
+  drawing?: Stroke | null;
+  laser?: [number, number];
+}
+const othersMap = reactive(new Map<string, Other>());
+const others = computed(() =>
+  [...othersMap.values()].filter((o) => o.userId !== me.userId)
+);
+const people = ref<AppPerson[]>([]);
+const following = ref<string | null>(null);
+const followed = computed(() =>
+  people.value.find((p) => p.userId === following.value)
+);
+
+app.onPeople((list) => {
+  people.value = list.filter((p) => p.userId !== me.userId);
+  const here = new Set(list.map((p) => p.userId));
+  for (const [k, o] of othersMap) if (!here.has(o.userId)) othersMap.delete(k);
+});
+/** A drag whose tab went quiet for 2 s is undone on my screen. */
+const dragTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function forgetDragLater(connId: string) {
+  clearTimeout(dragTimers.get(connId));
+  dragTimers.set(
+    connId,
+    setTimeout(() => clearDrag(connId), 2000)
+  );
+}
+function clearDrag(connId: string) {
+  const o = othersMap.get(connId);
+  if (o && (o.drag || o.pv))
+    othersMap.set(connId, { ...o, drag: undefined, pv: undefined });
+}
+app.onPresence((p: AppPresence) => {
+  const d = (p.data ?? {}) as {
+    c?: [number, number];
+    v?: Other["viewport"];
+    s?: Stroke | null;
+    l?: [number, number];
+    drag?: Other["drag"] | null;
+    pv?: Other["pv"] | null;
+  };
+  const o: Other = othersMap.get(p.connId) ?? {
+    connId: p.connId,
+    userId: p.userId,
+    name: p.name,
+    color: p.color,
+    seen: 0,
+  };
+  o.seen = Date.now();
+  if (d.c) o.cursor = d.c;
+  if (d.v) o.viewport = d.v;
+  if ("s" in d) o.drawing = d.s ?? null;
+  if (d.l) o.laser = d.l;
+  if ("drag" in d) o.drag = d.drag ?? undefined;
+  if ("pv" in d) o.pv = d.pv ?? undefined;
+  if (o.drag || o.pv) forgetDragLater(p.connId);
+  othersMap.set(p.connId, { ...o });
+  if (following.value === p.userId && d.v) {
+    view.value = {
+      zoom: d.v.zoom,
+      tx: size.w / 2 - d.v.cx * d.v.zoom,
+      ty: size.h / 2 - d.v.cy * d.v.zoom,
+    };
+  }
+});
+function followPerson(userId: string) {
+  following.value = following.value === userId ? null : userId;
+  const o = others.value.find((x) => x.userId === userId && x.viewport);
+  if (following.value && o?.viewport)
+    view.value = {
+      zoom: o.viewport.zoom,
+      tx: size.w / 2 - o.viewport.cx * o.viewport.zoom,
+      ty: size.h / 2 - o.viewport.cy * o.viewport.zoom,
+    };
+}
+function viewport() {
+  const c = toBoard(view.value, size.w / 2, size.h / 2);
+  return {
+    cx: Math.round(c.x),
+    cy: Math.round(c.y),
+    zoom: Number(view.value.zoom.toFixed(3)),
+  };
+}
+function sendCursor(x: number, y: number, extra: Record<string, unknown> = {}) {
+  app.sendPresence({
+    c: [Math.round(x), Math.round(y)],
+    v: viewport(),
+    ...extra,
+  });
+}
+/** The fields each element takes for a handle dragged to (x, y): a turn, a
+ * resize in the element's own frame, or a scale of the selection's box. */
+function transformed(
+  d: Extract<Drag, { kind: "transform" }>,
+  x: number,
+  y: number,
+  shift: boolean,
+  alt = false
+) {
+  const out: Record<string, Record<string, unknown>> = {};
+  const dx = x - d.x0,
+    dy = y - d.y0;
+  if (d.handle === "rotate") {
+    out[d.orig[0].id] = { rot: angleTo(d.box, x, y, shift) };
+    return out;
+  }
+  if (d.single) {
+    const el = d.orig[0];
+    let nb = resizeRotated(d.box, d.rot, d.handle, dx, dy, shift);
+    if (!d.rot && !alt) nb = snapResize(nb, d.handle, new Set([el.id]));
+    const f: Record<string, unknown> = {
+      x: Math.round(nb.x),
+      y: Math.round(nb.y),
+      w: Math.round(nb.w),
+    };
+    if (el.type !== "text") f.h = Math.round(nb.h);
+    out[el.id] = f;
+    return out;
+  }
+  const nb = resizeBox(d.box, d.handle, dx, dy, shift);
+  for (const el of d.orig) out[el.id] = scaleFields(el, d.box, nb);
+  return out;
+}
+/** What a move or a resize lines up with: the other elements in view. */
+function snapTargets(skip: Set<string>): Box[] {
+  return visible.value
+    .filter((e) => !skip.has(e.id) && e.type !== "dot")
+    .map(bounds);
+}
+/** The moving edges of an unturned resize, pulled to the nearest lines. */
+function snapResize(b: Box, h: Handle, skip: Set<string>): Box {
+  const targets = snapTargets(skip);
+  const out = { ...b };
+  const found: Guide[] = [];
+  const pull = (value: number, axis: "x" | "y") => {
+    const r = snapEdge(value, axis, targets, view.value.zoom);
+    if (r.guide) found.push(r.guide);
+    return r.value;
+  };
+  if (h.includes("e")) out.w = Math.max(MIN_SIZE, pull(b.x + b.w, "x") - b.x);
+  if (h.includes("w")) {
+    const left = pull(b.x, "x");
+    out.w = Math.max(MIN_SIZE, b.x + b.w - left);
+    out.x = b.x + b.w - out.w;
+  }
+  if (h.includes("s")) out.h = Math.max(MIN_SIZE, pull(b.y + b.h, "y") - b.y);
+  if (h.includes("n")) {
+    const top = pull(b.y, "y");
+    out.h = Math.max(MIN_SIZE, b.y + b.h - top);
+    out.y = b.y + b.h - out.h;
+  }
+  setGuides(found);
+  return out;
+}
+/** Align or distribute the selection, in one post. */
+function layout(kind: "align" | "distribute", how: string) {
+  const boxes = selectedEls.value.map((e) => ({ id: e.id, ...bounds(e) }));
+  const moves =
+    kind === "align"
+      ? align(boxes, how as AlignHow)
+      : distribute(boxes, how as "x" | "y");
+  void commit(
+    moves
+      .filter((m) => Math.abs(m.dx) >= 0.5 || Math.abs(m.dy) >= 0.5)
+      .map((m) => {
+        const el = byId.value.get(m.id)!;
+        return {
+          op: "patch",
+          id: m.id,
+          fields: { x: Math.round(el.x + m.dx), y: Math.round(el.y + m.dy) },
+        } as AppOp;
+      })
+  );
+}
+/** What my drag shows the others while it lasts. */
+function presenceOf(d: Drag | null): Record<string, unknown> {
+  if (d?.kind === "move" && moving.value)
+    return {
+      drag: {
+        ids: [...moving.value.ids],
+        dx: Math.round(moving.value.dx),
+        dy: Math.round(moving.value.dy),
+      },
+    };
+  if (d?.kind === "transform" && preview.value) return { pv: preview.value };
+  return {};
+}
+function sendView() {
+  app.sendPresence({ v: viewport() });
+}
+function sendDrawing(s: Stroke | null) {
+  app.sendPresence({
+    s: s ? { ...s, points: s.points.slice(-1200) } : null,
+    v: viewport(),
+  });
+}
+function laserAt(x: number, y: number) {
+  myLaser.value = { x, y, at: Date.now() };
+  app.sendPresence({ l: [Math.round(x), Math.round(y)], v: viewport() });
+}
+
+// ---- Screen readers: one summary every 10 s ----------------------------
+const announcement = ref("");
+const pending = new Map<string, { changes: number; stickies: number }>();
+function noteRemote(userId: string, ops: AppOp[]) {
+  const e = pending.get(userId) ?? { changes: 0, stickies: 0 };
+  e.changes += ops.length;
+  e.stickies += ops.filter(
+    (o) =>
+      o.op === "put" && o.element.type === "sticky" && !byId.value.has(o.id)
+  ).length;
+  pending.set(userId, e);
+}
+let announcer: ReturnType<typeof setInterval> | undefined;
+function announce() {
+  if (!pending.size) return;
+  const names = [...pending.keys()]
+    .map((u) => people.value.find((p) => p.userId === u)?.name ?? "…")
+    .join(", ");
+  const total = [...pending.values()].reduce((a, b) => ({
+    changes: a.changes + b.changes,
+    stickies: a.stickies + b.stickies,
+  }));
+  announcement.value =
+    total.stickies && total.stickies === total.changes
+      ? fill(w.announceStickies, { names, n: total.stickies })
+      : fill(w.announce, { names, n: total.changes });
+  pending.clear();
+}
+
+// ---- Outline, help, hint -----------------------------------------------
+const outlineOpen = ref(false);
+/** What is being typed in the outline: kept over re-renders until saved. */
+const drafts = reactive<Record<string, string>>({});
+function saveDraft(id: string, text: string) {
+  delete drafts[id];
+  if (byId.value.get(id) && (byId.value.get(id) as Sticky).text !== text)
+    setText(id, text);
+}
+const helpOpen = ref(false);
+const helpClose = ref<HTMLButtonElement | null>(null);
+watch(helpOpen, async (open) => {
+  if (open) {
+    await nextTick();
+    helpClose.value?.focus();
+  } else svg.value?.focus();
+});
+const outlineGroups = computed(
+  () =>
+    readingOrder(els.value as El[]) as {
+      section?: Section & { id: string };
+      items: ((Sticky | TextEl) & { id: string })[];
+    }[]
+);
+const showHint = computed(
+  () => app.canEdit && !els.value.some((e) => e.type !== "section")
+);
+
+// ---- Asking Office: cards, a picture ----------------
+const can = (perm: string) => app.context.app.permissions.includes(perm);
+const canMakeCards = computed(() => can("cards:create") && !app.context.guest);
+const canShare = computed(() => can("image:export"));
+const selectedStickies = computed(() =>
+  els.value.filter(
+    (e): e is Sticky & { id: string } =>
+      e.type === "sticky" &&
+      selected.value.has(e.id) &&
+      !!(e as Sticky).text.trim()
+  )
+);
+const cancelled = (e: unknown) =>
+  (e as { code?: string })?.code === "cancelled";
+async function makeCards() {
+  const cards = selectedStickies.value.slice(0, 20).map((s) => ({
+    title: s.text.trim().slice(0, 200),
+    sourceElementId: s.id,
+  }));
+  try {
+    const made = await app.action<{ elementId: string; itemId: string }[]>(
+      "cards.create",
+      { cards }
+    );
+    showToast(fill(w.cardsMade, { n: made.length }));
+  } catch (e) {
+    if (!cancelled(e)) showToast(w.failed);
+  }
+}
+async function sharePicture() {
+  const css = getComputedStyle(document.documentElement);
+  const ink = `hsl(${css.getPropertyValue("--foreground").trim() || "218 39% 14%"})`;
+  const paper = `hsl(${css.getPropertyValue("--background").trim() || "0 0% 100%"})`;
+  try {
+    const { svg, w: pw, h: ph } = pictureSvg(liveEls.value as El[], ink, paper);
+    const png = await toPng(svg, pw, ph);
+    const res = await app.action<{ posted?: boolean; downloaded?: boolean }>(
+      "image.export",
+      { png }
+    );
+    showToast(res?.posted ? w.posted : w.downloaded);
+  } catch (e) {
+    if (!cancelled(e)) showToast(w.failed);
+  }
+}
+
+// ---- Drawing helpers ----
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .map((s) => s[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+function hashOf(s: string): number {
+  let h = 0;
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return Math.abs(h);
+}
+const jitter = () => Math.round(Math.random() * 40 - 20);
+
+// ---- Life ---------------------------------------------------------------
+let resize: ResizeObserver | undefined;
+onMounted(() => {
+  measure();
+  view.value = els.value.length
+    ? fit(els.value, size.w, size.h)
+    : { tx: size.w / 2, ty: size.h / 2, zoom: 1 };
+  resize = new ResizeObserver(measure);
+  if (svg.value) resize.observe(svg.value);
+  announcer = setInterval(announce, 10_000);
+  // On a card the person may be typing its name.
+  if (app.context.surface !== "card_panel") svg.value?.focus();
+  document.addEventListener("copy", onCopy);
+  document.addEventListener("paste", onPaste);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("copy", onCopy);
+  document.removeEventListener("paste", onPaste);
+  resize?.disconnect();
+  clearInterval(announcer);
+});
+</script>

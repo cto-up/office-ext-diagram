@@ -1,0 +1,18 @@
+{
+  "contract": 1,
+  "id": "com.ctoup.whiteboard",
+  "prefix": "ctoup_whiteboard",
+  "for": "team",
+  "version": "1.3.0",
+  "name": { "en": "Diagram", "fr": "Diagramme" },
+  "description": {
+    "en": "A whiteboard to draw on together: diagrams, stickies, shapes and text.",
+    "fr": "Un tableau blanc où dessiner ensemble : diagrammes, notes, formes et texte."
+  },
+  "icon": "pencil",
+  "gets": [
+    { "en": "Everyone draws at once, in a meeting or on a card", "fr": "Tout le monde dessine en même temps, en réunion ou sur une carte" },
+    { "en": "The board stays with the meeting, or moves to the card of the work", "fr": "Le tableau reste avec la réunion, ou passe sur la carte du travail" }
+  ],
+  "apps": ["whiteboard"]
+}

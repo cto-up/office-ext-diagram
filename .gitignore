@@ -1,0 +1,5 @@
+node_modules/
+apps/*/index.html
+extension.zip
+.env
+/test-results/

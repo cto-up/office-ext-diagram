@@ -1,0 +1,46 @@
+/** The page of tests: one frame a person, on the retro starter's board. */
+import { build } from "esbuild";
+import { readFileSync } from "node:fs";
+
+export interface Person {
+  id: string;
+  userId: string;
+  name: string;
+  color: string;
+  canEdit?: boolean;
+  locale?: string;
+  width?: number;
+  height?: number;
+}
+
+const app = new URL("../../apps/whiteboard/", import.meta.url);
+
+export async function officePage(
+  people: Person[],
+  elements?: Record<string, unknown>
+): Promise<string> {
+  const { key, name, version, permissions, starters } = JSON.parse(
+    readFileSync(new URL("manifest.json", app), "utf8")
+  );
+  const retro = starters.find((s: { key: string }) => s.key === "retro");
+  const js = await build({
+    entryPoints: [new URL("office.ts", import.meta.url).pathname],
+    bundle: true,
+    write: false,
+    format: "iife",
+    target: "es2022",
+  });
+  const values = {
+    BUNDLE: readFileSync(new URL("index.html", app), "utf8"),
+    APP: { key, name, version, permissions },
+    PEOPLE: people.map((p) => ({ canEdit: true, locale: "en-US", ...p })),
+    ELEMENTS: elements ?? retro.elements,
+  };
+  const frames = people.map(
+    (p) =>
+      `<iframe id="${p.id}" sandbox="allow-scripts" allow="fullscreen" title="${p.name}" style="width:${p.width ?? 640}px;height:${p.height ?? 600}px;border:1px solid #ccc"></iframe>`
+  );
+  return `<!doctype html><html><head><title>office</title></head><body style="margin:0;display:flex;gap:8px">${frames.join("")}
+<script>Object.assign(window, ${JSON.stringify(values).replace(/</g, "\\u003c")});</script>
+<script>${js.outputFiles[0].text.replace(/<\/script/g, "<\\/script")}</script></body></html>`;
+}
