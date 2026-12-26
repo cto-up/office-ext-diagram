@@ -240,9 +240,7 @@ describe("the way of an arrow", () => {
 });
 
 describe("ready-made diagrams", () => {
-  const manifest = JSON.parse(
-    readFileSync("apps/whiteboard/manifest.json", "utf8")
-  );
+  const [manifest] = JSON.parse(readFileSync("extension.json", "utf8")).apps;
   const ajv = new Ajv2020({ strict: false });
   for (const which of STARTERS)
     for (const locale of ["en", "fr"])

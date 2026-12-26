@@ -1,7 +1,7 @@
 import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
 import type { AppTeam } from "office-app-sdk";
-import manifest from "../apps/whiteboard/manifest.json";
+import extension from "../extension.json";
 import type { El } from "../panel/src/board";
 import { shapePath, textBox } from "../panel/src/draw";
 import { words } from "../panel/src/i18n";
@@ -21,6 +21,8 @@ import {
   type Kept,
 } from "../panel/src/library";
 import { READY, search } from "../panel/src/shapes";
+
+const [manifest] = extension.apps;
 
 const schemas = manifest.elements as unknown as Record<
   string,

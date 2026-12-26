@@ -4,9 +4,11 @@
 import Ajv from "ajv";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import manifest from "../apps/whiteboard/manifest.json";
+import extension from "../extension.json";
 import { resolveArrows, type El } from "../panel/src/board";
 import { pictureSvg } from "../panel/src/draw";
+
+const [manifest] = extension.apps;
 
 const made = (version: string) =>
   JSON.parse(readFileSync(`test/made-with-${version}.json`, "utf8")) as Record<

@@ -21,9 +21,13 @@ export async function officePage(
   team?: string,
   source?: string
 ): Promise<string> {
-  const { key, name, version, permissions, starters } = JSON.parse(
-    readFileSync(new URL("manifest.json", app), "utf8")
+  const extension = JSON.parse(
+    readFileSync(new URL("../../extension.json", import.meta.url), "utf8")
   );
+  const { key, name, version, permissions, starters } = {
+    ...extension,
+    ...extension.apps[0],
+  };
   const retro = starters.find((s: { key: string }) => s.key === "retro");
   const js = await build({
     entryPoints: [new URL("office.ts", import.meta.url).pathname],
