@@ -177,6 +177,7 @@ test("Tidy up lays a messy diagram out, and one Undo puts all back", async ({
 
 test("Tidy up of 200 shapes shows no half-done diagram and is quick", async ({
   page,
+  browserName,
 }) => {
   const els: Record<string, unknown> = {};
   for (let i = 0; i < 200; i++) {
@@ -185,6 +186,9 @@ test("Tidy up of 200 shapes shows no half-done diagram and is quick", async ({
   }
   const f = await open(page, els);
   await expect(f.locator(".shape-text")).toHaveCount(200);
+  // A phone of 2022 is about four times slower than a computer: only Chromium can play one.
+  if (browserName === "chromium" && !process.env.CI)
+    await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
   const took = await board(f).evaluate(async (svg) => {
     const button = document.querySelector<HTMLElement>('[data-test="wb-tidy"]')!;
     const place = () => svg.querySelector("g")!.innerHTML.length + svg.innerHTML;
