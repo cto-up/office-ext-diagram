@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OfficeApp } from "office-app-sdk";
+import type { OfficeApp } from "office-ext-sdk";
 import { createStore } from "../panel/src/store";
 
 const sticky = (x: number) => ({

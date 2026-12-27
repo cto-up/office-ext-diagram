@@ -759,7 +759,7 @@ import type {
   AppPresence,
   AppTeam,
   OfficeApp,
-} from "office-app-sdk";
+} from "office-ext-sdk";
 import {
   HANDLES,
   INK_COLORS,

@@ -1,5 +1,5 @@
 import { createApp } from "vue";
-import { connect } from "office-app-sdk";
+import { connect } from "office-ext-sdk";
 import App from "./App.vue";
 import "./board.css";
 

@@ -1,6 +1,6 @@
 import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
-import type { AppTeam } from "office-app-sdk";
+import type { AppTeam } from "office-ext-sdk";
 import extension from "../extension.json";
 import type { El } from "../panel/src/board";
 import { shapePath, textBox } from "../panel/src/draw";

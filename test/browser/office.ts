@@ -7,8 +7,8 @@ import {
   type AppElement,
   type AppOp,
   type AppPerson,
-} from "office-app-sdk";
-import { appSrcdoc } from "office-app-sdk/frame";
+} from "office-ext-sdk";
+import { appSrcdoc } from "office-ext-sdk/frame";
 
 type Request = {
   v: 1;

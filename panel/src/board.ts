@@ -4,7 +4,7 @@
  * operations the board does on them. Coordinates are the board's, not the
  * screen's: a view maps one to the other.
  */
-import type { AppElement, AppOp } from "office-app-sdk";
+import type { AppElement, AppOp } from "office-ext-sdk";
 
 export type Tool =
   | "shape"

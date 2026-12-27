@@ -5,7 +5,7 @@ An extension of Office: draw together, in a meeting, on a card or in a notebook 
 | File | Holds |
 | --- | --- |
 | `extension.json` | What the extension is, and what a board holds |
-| `panel/` | The panel, in Vue, on [`office-app-sdk`](https://www.npmjs.com/package/office-app-sdk) |
+| `panel/` | The panel, in Vue, on [`office-ext-sdk`](https://www.npmjs.com/package/office-ext-sdk) |
 | `apps/whiteboard/index.html` | The panel as Office takes it, which `npm run build` writes |
 | `test/made-with-*` | A board made with that version of the panel, and the picture it drew |
 | `test/browser/` | Two people on one board, with a small stand-in for Office (`office.ts`) |

@@ -1,6 +1,6 @@
 /** Showing the board frame by frame, and following whoever does. */
 import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
-import type { OfficeApp } from "office-app-sdk";
+import type { OfficeApp } from "office-ext-sdk";
 import type { Box, Frame, View } from "./board";
 
 export interface Presenter {

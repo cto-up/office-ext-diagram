@@ -4,7 +4,7 @@
  * component showing an element re-renders only when its own object changes.
  */
 import { computed, ref, shallowRef, triggerRef } from "vue";
-import type { OfficeApp } from "office-app-sdk";
+import type { OfficeApp } from "office-ext-sdk";
 import { byZ, type El, type Suggestion } from "./board";
 
 export type Live = El & { id: string };

@@ -1,5 +1,5 @@
 /** Shapes kept to be used again: the team's, and those of a library file. */
-import type { AppElement, AppOp, AppTeam } from "office-app-sdk";
+import type { AppElement, AppOp, AppTeam } from "office-ext-sdk";
 import {
   bounds,
   byZ,
