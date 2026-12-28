@@ -14,14 +14,16 @@ An extension of Office: draw together, in a meeting, on a card or in a notebook 
 
 ## Work on it
 
-1. Run `npm install`, then `npm test`.
+1. Run `make install`, then `make test`. `make` alone lists every command.
    Check: the tests pass, and `apps/whiteboard/index.html` is written.
-2. Run `npx playwright install chromium webkit`, once, then `npm run test:browser`.
+2. Run `make test-browser`.
    Check: every test passes, in both browsers.
-3. In a test organization of an Office, remove **Diagram** in **Organization › Extensions**. Then run `npm run dev`, give the address of that Office, and select **Allow** in the browser.
+3. In a test organization of an Office, remove **Diagram** in **Organization › Extensions**. Then run `make dev OFFICE=<address>`, with the address of that Office, and select **Allow** in the browser.
    Check: Diagram is installed from your copy. Ctrl+C removes it.
 
 > Note: `dev`, `check`, `pack` and `submit` need `office-ext` 0.1.2 or later, for a panel in `extension.json`.
+
+> Note: to give the address once for all: `git config office.address <address>`. Without `make`, as on Windows, `package.json` has the same commands: `npm run dev`.
 
 ## Release a version
 
@@ -29,7 +31,7 @@ An extension of Office: draw together, in a meeting, on a card or in a notebook 
 2. When a board holds something new, add `test/made-with-<version>.json`, its picture and its test. Never edit an older one.
 3. Keep the starters `blank`, `retro`, `brainstorm` and `swot`: meetings name them.
 4. Push. Check: the tests pass on GitHub.
-5. Run `npm run submit`, with the provider's key in `OFFICE_PROVIDER_KEY`.
+5. Run `make submit OFFICE=<address of your Office>`, and paste the provider's key, or have it in `OFFICE_PROVIDER_KEY`.
    Check: it prints `Submitted:`. Once published, each organization gets it as an update.
 
 ## What is drawn by others
