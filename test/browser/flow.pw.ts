@@ -1,7 +1,7 @@
 /** A process drawn step by step, in the built page. */
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { overlaps, type Box } from "../../panel/src/board";
-import { officePage } from "./office-page";
+import { field, officePage, rewrite } from "./office-page";
 
 const ana = { id: "ana", userId: "u-ana", name: "Ana Lopez", color: "#2563eb" };
 
@@ -11,7 +11,6 @@ async function open(page: Page, elements: Record<string, unknown> = {}, width = 
   return page.frameLocator("#ana");
 }
 const board = (f: FrameLocator) => f.locator("svg.canvas");
-const editor = (f: FrameLocator) => f.locator("textarea.editor");
 type Stored = Box & { id: string; type: string; kind?: string; text?: string; from?: string; to?: string };
 const stored = (page: Page) =>
   page.evaluate(() =>
@@ -45,7 +44,7 @@ test("ten steps and a decision with the keyboard alone, nothing over anything", 
   await keys.press("s");
   await board(f).focus();
   await keys.press("Enter");
-  await expect(editor(f)).toBeFocused();
+  await expect(field(f)).toBeFocused();
   await keys.type("Request");
   for (const step of ["Read", "Check"]) {
     await keys.press("Tab");
@@ -139,8 +138,8 @@ test("the + of each side adds the next shape there", async ({ page }) => {
   for (const [side, [dx, dy]] of Object.entries(sides)) {
     await f.locator(".shape-text", { hasText: /^A$/ }).click();
     await f.locator(`[data-test="wb-next-${side}"]`).click();
-    await editor(f).fill(side);
-    await editor(f).press("Enter");
+    await rewrite(page, f, side);
+    await field(f).press("Enter");
     await expect
       .poll(async () => (await stored(page)).find((e) => e.text === side)?.x)
       .toBe(dx * 240);

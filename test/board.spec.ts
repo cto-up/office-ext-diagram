@@ -5,7 +5,6 @@ import {
   dotsOf,
   fit,
   hit,
-  inverse,
   readingOrder,
   toBoard,
   zoomAt,
@@ -70,21 +69,6 @@ describe("the whiteboard's model", () => {
       width: 4,
     } as El;
     expect(bounds(stroke)).toEqual({ x: 98, y: 98, w: 15, h: 4 });
-  });
-
-  it("undoes a put by deleting, and a change by putting back what was there", () => {
-    expect(
-      inverse({ op: "put", id: "a", element: { type: "sticky" } }, undefined)
-    ).toEqual({ op: "del", id: "a" });
-    const before = sticky("a", 0, 0, "x");
-    expect(
-      inverse({ op: "patch", id: "a", fields: { text: "y" } }, before)
-    ).toEqual({ op: "put", id: "a", element: before });
-    expect(inverse({ op: "del", id: "a" }, before)).toEqual({
-      op: "put",
-      id: "a",
-      element: before,
-    });
   });
 
   it("counts votes per sticky and the voter's own dots", () => {
@@ -173,7 +157,8 @@ describe("handles and rotation", () => {
   });
 
   it("keeps the opposite handle where it was on the board when a turned box is resized", async () => {
-    const { handlePoint, resizeRotated, rotatePoint } = await import("../panel/src/board");
+    const { handlePoint, resizeRotated, rotatePoint } =
+      await import("../panel/src/board");
     const b = { x: 0, y: 0, w: 100, h: 50 };
     const world = (box: typeof b, h: "nw") => {
       const p = handlePoint(box, h);

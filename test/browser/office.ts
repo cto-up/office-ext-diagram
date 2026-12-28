@@ -87,6 +87,61 @@ async function addImage({ person }: Seat, { type, data }: { type: string; data: 
   return { id, width: Math.round(width * k), height: Math.round(height * k) };
 }
 
+/** What was changed, in order: a text op is refused when its text changed
+ * after the version it was written on. */
+const changed: { version: number; op: AppOp }[] = [];
+/** The version that somebody's last change of a text made: the next goes on
+ * from it, unless that one was refused. */
+const wrote = new Map<string, number>();
+type TextOp = AppOp & { op: "text" };
+
+/** As Office does: a text op becomes a patch with the whole text. */
+function patchOf(op: AppOp): AppOp {
+  if (op.op !== "text") return op;
+  const was = String(server.elements[op.id]?.[op.field] ?? "");
+  let at = 0;
+  let text = "";
+  for (const part of op.changes as (number | [number, ...string[]])[]) {
+    const [units, ...lines] = typeof part === "number" ? [part] : part;
+    text += typeof part === "number" ? was.slice(at, at + part) : lines.join("\n");
+    at += units;
+  }
+  const { id, field, base, changes } = op;
+  return { op: "patch", id, fields: { [field]: text }, base, changes };
+}
+
+function takeOps({ person }: Seat, given: AppOp[]) {
+  const ops = given.map(patchOf);
+  // Office writes who made an element itself.
+  for (const op of ops)
+    if (op.op === "put" && "author" in op.element)
+      op.element.author = person.userId;
+  applyOps(server.elements, ops);
+  server.version++;
+  server.posts++;
+  const { version } = server;
+  for (const op of ops) changed.push({ version, op });
+  for (const f of frames)
+    send(f, "ops", { version, ops, userId: person.userId, clientId: person.id });
+  return { version };
+}
+
+function takeText(me: Seat, op: TextOp) {
+  const key = `${me.person.id} ${op.id} ${op.field}`;
+  const base = op.base ?? wrote.get(key) ?? -1;
+  wrote.delete(key);
+  const since = changed.some(
+    (c) =>
+      c.version > base &&
+      c.op.id === op.id &&
+      (c.op.op !== "patch" || op.field in c.op.fields)
+  );
+  if (base < 0 || since || !server.elements[op.id]) throw new Error("text_moved");
+  const taken = takeOps(me, [op]);
+  wrote.set(key, taken.version);
+  return taken;
+}
+
 function answer(me: Seat, { method, params }: Request): unknown {
   const { person } = me;
   switch (method) {
@@ -97,6 +152,7 @@ function answer(me: Seat, { method, params }: Request): unknown {
         app: { ...window.APP, name: window.APP.name[person.locale.slice(0, 2)] },
         stateId: "board-1",
         me: { userId: person.userId, name: person.name, color: person.color },
+        clientId: person.id,
         locale: person.locale,
         theme: { dark: false, vars: {} },
         guest: !!person.guest,
@@ -110,17 +166,7 @@ function answer(me: Seat, { method, params }: Request): unknown {
     case "apply": {
       if (!person.canEdit) throw new Error("app_read_only");
       const { ops } = params as { ops: AppOp[] };
-      // Office writes who made an element itself.
-      for (const op of ops)
-        if (op.op === "put" && "author" in op.element)
-          op.element.author = person.userId;
-      applyOps(server.elements, ops);
-      server.version++;
-      server.posts++;
-      const { version } = server;
-      for (const f of frames)
-        send(f, "ops", { version, ops, userId: person.userId, clientId: person.id });
-      return { version };
+      return ops[0]?.op === "text" ? takeText(me, ops[0]) : takeOps(me, ops);
     }
     case "addImage":
       return addImage(me, params as { type: string; data: ArrayBuffer });
@@ -147,6 +193,12 @@ function answer(me: Seat, { method, params }: Request): unknown {
       for (const f of others(me))
         send(f, "presence", { ...asPerson(me), data: params });
       return true;
+    case "editing": {
+      const { element, caret } = params as { element: string | null; caret?: object };
+      for (const f of others(me))
+        send(f, "editing", { ...asPerson(me), element, ...caret });
+      return true;
+    }
     case "action":
       window.actions.push({
         ...(params as { name: string; args: unknown }),
@@ -168,7 +220,7 @@ window.addEventListener("message", async (e) => {
     reply({ result: await answer(me, request) });
   } catch (error) {
     const { message } = error as Error;
-    reply({ error: { code: message, message } });
+    reply({ error: { code: message, message, version: server.version } });
   }
 });
 for (const { frame } of frames) frame.srcdoc = appSrcdoc(window.BUNDLE);

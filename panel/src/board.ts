@@ -460,17 +460,6 @@ export function pairs(points: number[], ox = 0, oy = 0): [number, number][] {
   return out;
 }
 
-/** inverse is what undoes an op, given the element before it. */
-export function inverse(op: AppOp, before: El | undefined): AppOp {
-  if (op.op === "put" || op.op === "patch")
-    return before
-      ? { op: "put", id: op.id, element: before }
-      : { op: "del", id: op.id };
-  return before
-    ? { op: "put", id: op.id, element: before }
-    : { op: "del", id: op.id };
-}
-
 /** dotsOf counts the votes on each sticky, and the voter's own dots. */
 export function dotsOf(els: El[], me: string) {
   const count = new Map<string, number>();
@@ -968,12 +957,7 @@ export function snapEdge(
 }
 
 export type AlignHow =
-  | "left"
-  | "center"
-  | "right"
-  | "top"
-  | "middle"
-  | "bottom";
+  "left" | "center" | "right" | "top" | "middle" | "bottom";
 
 /** align lines boxes up on the selection's edge or centre. */
 export function align(

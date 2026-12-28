@@ -46,16 +46,9 @@ body {
 .marquee { fill: hsl(var(--ring) / 0.08); stroke: hsl(var(--ring)); }
 .laser { fill: #ef4444; filter: drop-shadow(0 0 6px #ef4444); }
 
-.cursor { position: absolute; left: 0; top: 0; pointer-events: none; transition: transform 90ms linear, opacity 600ms; }
-.cursor.idle { opacity: 0; }
-.cursor span {
-  display: inline-block; margin: 10px 0 0 2px; padding: 1px 6px; border-radius: 6px;
-  color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap;
-}
-
 .editor {
   position: absolute; z-index: 5; border: 2px solid hsl(var(--ring)); border-radius: 6px; padding: 14px;
-  resize: none; outline: none; font-family: inherit; line-height: 1.25; text-align: center;
+  font-family: inherit; line-height: 1.25; text-align: center;
 }
 .editor.text { text-align: left; padding: 0 2px; border-style: dashed; font-weight: 500; }
 
@@ -71,7 +64,7 @@ body {
   border: 0; border-radius: 8px; background: transparent; color: hsl(var(--foreground)); cursor: pointer; font: inherit; font-size: 16px;
 }
 .tool:hover, .zoom:hover { background: hsl(var(--muted)); }
-.tool:focus-visible, .zoom:focus-visible, .swatch:focus-visible, .avatar:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+.tool:focus-visible, .zoom:focus-visible, .swatch:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
 .tool.on { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
 .tool:disabled { opacity: 0.35; cursor: default; background: transparent; }
 .zoom { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 52px; }
@@ -84,8 +77,6 @@ body {
 .top { position: absolute; top: 12px; right: 12px; z-index: 4; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .top .group { display: flex; padding: 3px; }
 .people { display: flex; padding: 3px; gap: 2px; }
-.people:empty { display: none; }
-.avatar { width: 30px; height: 30px; border-radius: 50%; border: 2px solid hsl(var(--card)); color: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
 .following { padding: 6px 10px; font-size: 13px; display: flex; gap: 8px; align-items: center; }
 .following button { border: 0; background: hsl(var(--muted)); border-radius: 6px; padding: 3px 8px; cursor: pointer; font: inherit; color: inherit; }
 
@@ -128,7 +119,6 @@ kbd { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; p
 .phone .tool { min-width: 44px; height: 44px; }
 .phone .swatch { width: 28px; height: 28px; flex: none; }
 .phone .top { top: 8px; right: 8px; }
-@media (prefers-reduced-motion: reduce) { .cursor { transition: none; } }
 
 .selbar {
   position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 4; display: flex; gap: 4px; padding: 4px;
@@ -142,6 +132,10 @@ kbd { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; p
 .phone .selbar { top: auto; bottom: 72px; }
 
 .cursors { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.writes {
+  position: absolute; left: 0; top: 0; z-index: 4; margin: 0; padding: 1px 7px; border: 2px solid; border-radius: 6px; pointer-events: none;
+  background: hsl(var(--card)); color: hsl(var(--card-foreground)); font-size: 12px; font-weight: 600; white-space: nowrap;
+}
 .laser-dot { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 10px #ef4444; pointer-events: none; }
 
 .seltools {
@@ -305,7 +299,7 @@ kbd { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; p
 .curtain { fill: hsl(var(--muted)); }
 .staged .canvas { background-image: none; }
 .staged .frame { display: none; }
-.staged > :not(.canvas, .stage, .cursors, .sr-only) { display: none; }
+.staged > :not(.canvas, .stage, .cursors, office-cursors, .sr-only) { display: none; }
 .stage { position: absolute; inset: 0; z-index: 8; outline: none; touch-action: none; }
 .stage .bar {
   position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: calc(100% - 16px); padding: 4px 6px;

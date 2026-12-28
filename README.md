@@ -5,7 +5,7 @@ An extension of Office: draw together, in a meeting, on a card or in a notebook 
 | File | Holds |
 | --- | --- |
 | `extension.json` | What the extension is, and what a board holds |
-| `panel/` | The panel, in Vue, on [`office-ext-sdk`](https://www.npmjs.com/package/office-ext-sdk) |
+| `panel/` | The panel, in Vue, on [`office-ext-sdk`](https://www.npmjs.com/package/office-ext-sdk): Undo, faces, pointers and the text written on the board are its own |
 | `panel/src/images.ts` | The images of a board, read when they come into view. Office keeps them; the board has their ids |
 | `apps/whiteboard/index.html` | The panel as Office takes it, which `npm run build` writes |
 | `test/made-with-*` | A board made with that version of the panel, and the picture it drew |
@@ -38,6 +38,15 @@ An extension of Office: draw together, in a meeting, on a card or in a notebook 
 | What an image shows | 200 characters | `maxText`, and Office by `extension.json` |
 
 > Note: Office keeps none for a guest of a meeting, nor for a shape of the team: those are in the board itself, as `src`, in its 2 MB. So are those added before 1.15.0.
+
+## Two people at once
+
+| What | How |
+| --- | --- |
+| Text on the board | Written together, kept as it is typed; 500 characters, 2,000 for a text (`maxText`). Too long, it stays open and says it |
+| Text in the outline | Kept when the person leaves the field: the last one wins |
+| Undo | One's own changes only, and it leaves what somebody else changed since. A new element and its first words on the board are one step |
+| More than 1,000 changes at once | One Undo for each 1,000 (`MAX_CHANGE_OPS`) |
 
 ## Release a version
 

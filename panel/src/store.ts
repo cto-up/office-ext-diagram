@@ -12,26 +12,17 @@ export type Live = El & { id: string };
 export function createStore(app: OfficeApp) {
   const map = shallowRef(new Map<string, Live>());
   const rev = ref(0);
-  const freeze = (id: string, el: object) =>
-    Object.freeze({ ...el, id }) as Live;
+  /** What each was made from: the SDK changes no element, it puts another. */
+  let made: Record<string, object> = {};
 
-  /** load reads every element again: at start, and after a resync. */
-  function load() {
-    const m = new Map<string, Live>();
-    for (const [id, el] of Object.entries(app.elements))
-      m.set(id, freeze(id, el));
-    map.value = m;
-    rev.value++;
-  }
-
-  /** sync reads again only the elements of ids. */
-  function sync(ids: Iterable<string>) {
+  /** read makes again only the elements that are not the same object. */
+  function read() {
     const m = map.value;
-    for (const id of ids) {
-      const el = app.elements[id];
-      if (el) m.set(id, freeze(id, el));
-      else m.delete(id);
-    }
+    const now = { ...app.elements };
+    for (const id of m.keys()) if (!now[id]) m.delete(id);
+    for (const [id, el] of Object.entries(now))
+      if (made[id] !== el) m.set(id, Object.freeze({ ...el, id }) as Live);
+    made = now;
     triggerRef(map);
     rev.value++;
   }
@@ -52,8 +43,8 @@ export function createStore(app: OfficeApp) {
   });
   const get = (id: string) => map.value.get(id);
 
-  load();
-  return { map, list, suggestions, get, load, sync, rev };
+  read();
+  return { map, list, suggestions, get, read, rev };
 }
 
 export type Store = ReturnType<typeof createStore>;

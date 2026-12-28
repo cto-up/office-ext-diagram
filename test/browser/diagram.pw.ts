@@ -3,7 +3,14 @@
  * at once, against a server in memory. `npm run build` makes the page.
  */
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { officePage, type Person } from "./office-page";
+import {
+  editor,
+  field,
+  officePage,
+  rewrite,
+  written,
+  type Person,
+} from "./office-page";
 
 const ana: Person = {
   id: "ana",
@@ -56,8 +63,8 @@ test("two people see each other's stickies, strokes and pointers, and undo is pe
   // Ana: N, type, Enter. Bob sees the note.
   await board(a).focus();
   await board(a).press("n");
-  await a.locator("textarea.editor").fill("Slow CI builds");
-  await a.locator("textarea.editor").press("Enter");
+  await rewrite(page, a, "Slow CI builds");
+  await field(a).press("Enter");
   await expect(
     b.locator(".sticky-text", { hasText: "Slow CI builds" })
   ).toBeVisible();
@@ -74,7 +81,7 @@ test("two people see each other's stickies, strokes and pointers, and undo is pe
 
   // Bob's pointer shows on Ana's board with his name.
   await page.mouse.move(box.x + 300, box.y + 300);
-  await expect(a.locator(".cursor", { hasText: "Bob Martin" })).toBeVisible();
+  await expect(a.locator(".pointer", { hasText: "Bob Martin" })).toBeVisible();
 
   // Ana's undo takes back her note, not Bob's stroke.
   await board(a).focus();
@@ -101,8 +108,8 @@ test("votes are three dots a person, shown as a count on the sticky", async ({
   const [a, b] = await open(page, [ana, bob]);
   await board(a).focus();
   await board(a).press("n");
-  await a.locator("textarea.editor").fill("Pricing");
-  await a.locator("textarea.editor").press("Enter");
+  await rewrite(page, a, "Pricing");
+  await field(a).press("Enter");
   await b.getByRole("button", { name: "Vote with dots (D)" }).click();
   const sticky = b.locator("g.sticky").first();
   await expect(b.getByText("3 of 3 dots left")).toBeVisible();
@@ -176,8 +183,8 @@ test("selected stickies become cards, and the board becomes a picture, both aske
   const [a] = await open(page, [ana]);
   await board(a).focus();
   await board(a).press("n");
-  await a.locator("textarea.editor").fill("Fix flaky tests");
-  await a.locator("textarea.editor").press("Enter");
+  await rewrite(page, a, "Fix flaky tests");
+  await field(a).press("Enter");
   await page.evaluate(
     () => (window.ACTION_ANSWER = [{ elementId: "x", itemId: "card-1" }])
   );
@@ -291,8 +298,8 @@ test("others see a sticky move while it is dragged, and land where the post says
   const [a, b] = await open(page, [ana, bob]);
   await board(a).focus();
   await board(a).press("n");
-  await a.locator("textarea.editor").fill("Moving");
-  await a.locator("textarea.editor").press("Enter");
+  await rewrite(page, a, "Moving");
+  await field(a).press("Enter");
   await expect(b.locator(".sticky-text", { hasText: "Moving" })).toBeVisible();
   const bobX = () => b.locator("g.sticky rect").nth(1).getAttribute("x");
   const before = await bobX();
@@ -330,8 +337,8 @@ test("the selection toolbar restyles several elements in one step, for both peop
   await board(a).focus();
   for (const text of ["One", "Two"]) {
     await board(a).press("n");
-    await a.locator("textarea.editor").fill(text);
-    await a.locator("textarea.editor").press("Enter");
+    await rewrite(page, a, text);
+    await field(a).press("Enter");
   }
   await board(a).press("Control+a");
   const toolbar = a.locator('[data-test="wb-selection-toolbar"]');
@@ -377,8 +384,8 @@ test("eight handles resize from any side, the rotate handle turns, and a group s
   await board(a).focus();
   for (const text of ["One", "Two"]) {
     await board(a).press("n");
-    await a.locator("textarea.editor").fill(text);
-    await a.locator("textarea.editor").press("Enter");
+    await rewrite(page, a, text);
+    await field(a).press("Enter");
   }
   const stickies = () =>
     page.evaluate(() =>
@@ -524,8 +531,8 @@ test("the Shapes tool draws a diamond, and typing into it and onto an arrow show
     .toEqual(["diamond"]);
   await board(a).press("v");
   await page.mouse.dblclick(cx, cy);
-  await a.locator("textarea.editor").fill("Approved?");
-  await a.locator("textarea.editor").press("Enter");
+  await rewrite(page, a, "Approved?");
+  await field(a).press("Enter");
   await expect(b.locator(".shape-text")).toHaveText("Approved?");
 
   await board(a).press("a");
@@ -535,8 +542,8 @@ test("the Shapes tool draws a diamond, and typing into it and onto an arrow show
   await page.mouse.up();
   await board(a).press("v");
   await page.mouse.dblclick(cx + 220, cy);
-  await a.locator("textarea.editor").fill("yes");
-  await a.locator("textarea.editor").press("Enter");
+  await rewrite(page, a, "yes");
+  await field(a).press("Enter");
   await expect(b.locator(".shape-text.label")).toHaveText("yes");
 });
 
@@ -547,8 +554,8 @@ test("an arrow drawn from one sticky onto another stays bound when either moves,
   await board(a).focus();
   for (const text of ["Cause", "Effect"]) {
     await board(a).press("n");
-    await a.locator("textarea.editor").fill(text);
-    await a.locator("textarea.editor").press("Enter");
+    await rewrite(page, a, text);
+    await field(a).press("Enter");
   }
   // Put them side by side with room between.
   await board(a).press("Control+a");
@@ -616,8 +623,8 @@ test("copy and paste, a pasted image, a group that selects as one, and a lock th
   const [a, b] = await open(page, [ana, bob]);
   await board(a).focus();
   await board(a).press("n");
-  await a.locator("textarea.editor").fill("Copy me");
-  await a.locator("textarea.editor").press("Enter");
+  await rewrite(page, a, "Copy me");
+  await field(a).press("Enter");
   const stickies = () =>
     page.evaluate(() =>
       Object.entries(window.server.elements)
@@ -721,8 +728,8 @@ test("hover outlines what a drag would move, the editor sits on its element at a
   const [a] = await open(page, [ana]);
   await board(a).focus();
   await board(a).press("n");
-  await a.locator("textarea.editor").fill("Hover me");
-  await a.locator("textarea.editor").press("Enter");
+  await rewrite(page, a, "Hover me");
+  await field(a).press("Enter");
   await board(a).press("Escape");
   const note = a.locator("g.sticky").first();
   const nb = (await note.boundingBox())!;
@@ -740,10 +747,10 @@ test("hover outlines what a drag would move, the editor sits on its element at a
     if (label) await expect(a.locator("button.zoom")).toHaveText(label);
     const box = (await a.locator("g.sticky rect").nth(1).boundingBox())!;
     await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
-    const ed = (await a.locator("textarea.editor").boundingBox())!;
+    const ed = (await editor(a).boundingBox())!;
     for (const k of ["x", "y", "width", "height"] as const)
       expect(Math.abs(ed[k] - box[k])).toBeLessThanOrEqual(2);
-    await a.locator("textarea.editor").press("Escape");
+    await field(a).press("Escape");
   }
 
   await board(a).press("t");
@@ -753,10 +760,10 @@ test("hover outlines what a drag would move, the editor sits on its element at a
   );
   const c = (await board(a).boundingBox())!;
   await page.mouse.click(c.x + 160, c.y + c.height - 100);
-  const ed = a.locator("textarea.editor");
-  await ed.fill("Short");
+  const ed = editor(a);
+  await rewrite(page, a, "Short");
   const w1 = (await ed.boundingBox())!.width;
-  await ed.fill("Short, then a good deal longer than before");
+  await rewrite(page, a, "Short, then a good deal longer than before");
   await expect
     .poll(async () => (await ed.boundingBox())!.width)
     .toBeGreaterThan(w1);

@@ -224,26 +224,37 @@
       </template>
     </div>
 
-    <!-- Other people's pointers and laser dots, with their own clock -->
+    <!-- Other people's pointers, and laser dots with their own clock -->
     <PointerLayer :others="others" :view="view" :mine="myLaser" />
+    <office-cursors ref="cursors" />
+
+    <!-- Who writes in what is not open here -->
+    <p
+      v-for="m in writing"
+      :key="'writes-' + m.id"
+      class="writes"
+      :style="m.style"
+    >
+      {{ m.says }}
+    </p>
 
     <!-- Editing a sticky or a text -->
-    <textarea
+    <office-text
       v-if="editingEl"
       ref="editor"
-      v-model="editText"
+      plain
+      multiline
       class="editor"
       :class="editingEl.type"
       :style="editorStyle"
       :placeholder="w.stickyPlaceholder"
-      :aria-label="w.stickyPlaceholder"
-      :maxlength="maxText(editingEl.type)"
-      @blur="finishEdit"
-      @keydown.esc.prevent.stop="finishEdit"
-      @keydown.enter.exact.prevent="
-        editingEl?.type === 'text' ? (editText += '\n') : finishEdit()
-      "
-      @keydown.tab="onEditorTab"
+      :label="w.stickyPlaceholder"
+      :max="maxText(editingEl.type)"
+      @blur="blurred"
+      @change="typed"
+      @gone="lost"
+      @refused="notTaken"
+      @keydown.capture="onEditorKey"
       @keydown.stop
     />
 
@@ -369,20 +380,14 @@
 
     <!-- People, follow, zoom, undo -->
     <div class="top">
-      <div class="people">
-        <button
-          v-for="p in people"
-          :key="p.userId"
-          type="button"
-          class="avatar"
-          :style="{ background: p.color }"
-          :title="fill(w.follow, { name: p.name })"
-          :aria-label="fill(w.follow, { name: p.name })"
-          @click="followPerson(p.userId)"
-        >
-          {{ initials(p.name) }}
-        </button>
-      </div>
+      <office-people
+        v-if="people.length"
+        pick
+        class="people"
+        :people="people"
+        :text-here="w.follow"
+        @pick="(e: CustomEvent) => followPerson(e.detail.userId)"
+      />
       <div v-if="presenter && !onStage" class="following" role="status">
         {{ fill(w.frames.presents, { name: presenter.name }) }}
         <button type="button" data-test="wb-follow-presenter" @click="follow">
@@ -402,7 +407,7 @@
           class="tool"
           :title="w.undo"
           :aria-label="w.undo"
-          :disabled="!undos.length"
+          :disabled="!canUndo"
           @click="undo"
         >
           <span v-html="ICONS.undo" />
@@ -413,7 +418,7 @@
           class="tool"
           :title="w.redo"
           :aria-label="w.redo"
-          :disabled="!redos.length"
+          :disabled="!canRedo"
           @click="redo"
         >
           <span v-html="ICONS.redo" />
@@ -792,13 +797,16 @@ import {
   shallowRef,
   watch,
 } from "vue";
-import type {
-  AppOp,
-  AppPerson,
-  AppPresence,
-  AppTeam,
-  OfficeApp,
+import {
+  MAX_CHANGE_OPS,
+  type AppOp,
+  type AppPerson,
+  type AppPresence,
+  type AppTeam,
+  type OfficeApp,
 } from "office-ext-sdk";
+import type { OfficeCursors } from "office-ext-sdk/parts";
+import type { OfficeText } from "office-ext-sdk/parts/text";
 import {
   HANDLES,
   INK_COLORS,
@@ -850,7 +858,6 @@ import {
   dotsOf,
   fit,
   hit,
-  inverse,
   newId,
   overlaps,
   readingOrder,
@@ -938,12 +945,15 @@ const me = app.context.me;
 const MAX_SVG = 300_000;
 const PICTURE_WIDTH = 900;
 const store = createStore(app);
+const canUndo = ref(app.canUndo);
+const canRedo = ref(app.canRedo);
 app.onChange((source, batch) => {
-  if (source === "reset") return store.load();
-  if (source !== "remote" || !batch) return;
-  store.sync(batch.ops.map((o) => o.id));
-  if (batch.userId === me.userId) return;
-  noteRemote(batch.userId, batch.ops);
+  const theirs = source === "remote" && batch && batch.userId !== me.userId;
+  if (theirs) noteRemote(batch.userId, batch.ops);
+  store.read();
+  canUndo.value = app.canUndo;
+  canRedo.value = app.canRedo;
+  if (!theirs) return;
   // Their post lands where it says: their drag no longer shows.
   for (const [connId, o] of othersMap)
     if (o.userId === batch.userId) clearDrag(connId);
@@ -954,11 +964,7 @@ const images = createImages(app);
 provide(IMAGES, images);
 app.keepPicture(async () => {
   const drawn = await images.filled(liveEls.value as El[], true);
-  const {
-    svg,
-    w: pw,
-    h: ph,
-  } = pictureSvg(drawn, "#1f2937", "#ffffff");
+  const { svg, w: pw, h: ph } = pictureSvg(drawn, "#1f2937", "#ffffff");
   return svg.length < MAX_SVG ? svg : toPng(svg, pw, ph, PICTURE_WIDTH);
 });
 const byId = {
@@ -1386,49 +1392,22 @@ async function readFile(file: File) {
 }
 
 // ---- Changes, undo ------------------------------------------------------
-const undos = ref<AppOp[][]>([]);
-const redos = ref<AppOp[][]>([]);
 const toast = ref("");
 /** What the message offers to take back. */
 const toastUndo = shallowRef<(() => void) | null>(null);
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** commit applies ops (shown at once), remembers how to undo them, and
- * sends them in posts of at most 20. */
-async function commit(ops: AppOp[], record = true) {
+/** commit shows ops at once and sends them; Undo takes them back together. */
+async function commit(ops: AppOp[]) {
   if (!ops.length || !app.canEdit) return;
-  const before = ops.map((op) => inverse(op, strip(byId.value.get(op.id))));
-  if (record) {
-    undos.value.push(before.reverse());
-    if (undos.value.length > 100) undos.value.shift();
-    redos.value = [];
-  }
-  try {
-    for (let i = 0; i < ops.length; i += 20) {
-      const chunk = ops.slice(i, i + 20);
-      // apply shows the ops at once, before it awaits the post.
-      const posted = app.apply(chunk);
-      store.sync(chunk.map((o) => o.id));
-      await posted;
-    }
-  } catch {
-    showToast(w.failed);
-  }
+  const parts: AppOp[][] = [];
+  for (let i = 0; i < ops.length; i += MAX_CHANGE_OPS)
+    parts.push(ops.slice(i, i + MAX_CHANGE_OPS));
+  await tried(Promise.all(parts.map((part) => app.change(part))));
 }
-async function undo() {
-  const ops = undos.value.pop();
-  if (!ops) return;
-  const back = ops.map((op) => inverse(op, strip(byId.value.get(op.id))));
-  redos.value.push(back.reverse());
-  await commit(ops, false);
-}
-async function redo() {
-  const ops = redos.value.pop();
-  if (!ops) return;
-  const back = ops.map((op) => inverse(op, strip(byId.value.get(op.id))));
-  undos.value.push(back.reverse());
-  await commit(ops, false);
-}
+const tried = (done: Promise<unknown>) => done.catch(() => showToast(w.failed));
+const undo = () => tried(app.undo());
+const redo = () => tried(app.redo());
 function showToast(text: string, back?: () => unknown) {
   toast.value = text;
   toastUndo.value = back
@@ -1658,7 +1637,9 @@ function pasteClip() {
   pasteCopies(clip, 24 * pastes);
 }
 const inField = (e: Event) =>
-  ["TEXTAREA", "INPUT"].includes((e.target as HTMLElement)?.tagName);
+  ["TEXTAREA", "INPUT", "OFFICE-TEXT"].includes(
+    (e.target as HTMLElement)?.tagName
+  );
 function onCopy(e: ClipboardEvent) {
   if (inField(e) || editing.value || !selected.value.size) return;
   copySelected();
@@ -1948,13 +1929,11 @@ const selectionLocked = computed(() => [...selected.value].some(isLocked));
 // ---- Editing text -------------------------------------------------------
 const editing = ref<string | null>(null);
 const editText = ref("");
-const editor = ref<HTMLTextAreaElement | null>(null);
+const editor = ref<OfficeText | null>(null);
 const editingEl = computed(
   () =>
     (editing.value ? byId.value.get(editing.value) : undefined) as
-      | Sticky
-      | TextEl
-      | undefined
+      Sticky | TextEl | undefined
 );
 const editorStyle = computed(() => {
   const el = editingEl.value;
@@ -1998,35 +1977,104 @@ const editorStyle = computed(() => {
     padding: el.type === "sticky" ? `${14 * z}px` : `0 ${2 * z}px`,
   };
 });
+/** The element as it was last here: for who writes in one that goes. */
+let written: Live | undefined;
+watch(editingEl, (el) => el && (written = el as Live), { flush: "sync" });
 async function startEdit(id: string) {
+  if (editing.value) finishEdit();
   const el = byId.value.get(id);
-  if (!el || !takesText(el.type) || !app.canEdit || isLocked(id)) return;
+  if (editing.value || !el || !takesText(el.type)) return;
+  if (!app.canEdit || isLocked(id)) return;
   editing.value = id;
   editText.value = (el as { text?: string }).text ?? "";
   await nextTick();
-  editor.value?.focus();
-  editor.value?.select();
+  const field = editor.value;
+  if (!field) return;
+  field.join(app, { id, field: "text" });
+  field.select();
+  field.focus();
 }
+const tooLong = () =>
+  !!editingEl.value &&
+  [...editText.value].length > maxText(editingEl.value.type);
+/** What is typed is kept as it goes, unless it is too long. */
+function typed() {
+  editText.value = editor.value?.value ?? "";
+  app.setUnsaved(tooLong());
+}
+/** Too long, it stays open with all that was typed. */
 function finishEdit() {
   const id = editing.value;
-  if (!id) return;
-  editing.value = null;
-  const el = byId.value.get(id);
-  const text = editText.value.trim();
-  if (el?.type === "text" && !text) void commit([{ op: "del", id }]);
-  else if (
-    el &&
-    takesText(el.type) &&
-    ((el as { text?: string }).text ?? "") !== editText.value
-  )
-    setText(id, editText.value);
+  if (!id || tooLong()) return;
+  const empty = editingEl.value?.type === "text" && !editText.value.trim();
+  leaveText();
+  // Somebody else may be about to write in it.
+  if (empty && !writers.value.has(id)) void commit([{ op: "del", id }]);
   svg.value?.focus();
 }
+function leaveText() {
+  editor.value?.leave();
+  editing.value = null;
+  app.setUnsaved(false);
+}
+/** Going to another window is not leaving it: that is known once the focus
+ * went there. */
+function blurred() {
+  const id = editing.value;
+  setTimeout(() => {
+    const here = document.activeElement === editor.value;
+    if (document.hasFocus() && editing.value === id && !here) finishEdit();
+  });
+}
+/** Before the editor has the key: Enter ends all but a text. */
+function onEditorKey(e: KeyboardEvent) {
+  if (e.isComposing) return;
+  if (e.key === "Tab") return onEditorTab(e);
+  const ends =
+    e.key === "Escape" ||
+    (e.key === "Enter" &&
+      !(e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) &&
+      editingEl.value?.type !== "text");
+  if (!ends) return;
+  e.preventDefault();
+  e.stopPropagation();
+  finishEdit();
+}
+/** Somebody took off what this person writes in: they can have it back. */
+function lost() {
+  const was = written;
+  leaveText();
+  if (was) showToast(w.lost, () => commit([put(was.id, strip(was)!)]));
+}
+/** The field says it while it is open. */
+function notTaken(e: Event) {
+  if (!(e.target as Element).isConnected) showToast(w.failed);
+}
+const writers = shallowRef(app.editing);
+app.onEditing(() => (writers.value = app.editing));
+/** Where others write, but for the element open here, which has their carets. */
+const writing = computed(() =>
+  [...writers.value].flatMap(([id, who]) => {
+    const el = shown.value.find((e) => e.id === id);
+    if (!el || !who.length || id === editing.value) return [];
+    const b = el.type === "arrow" ? labelBox(el) : bounds(el);
+    const { zoom, tx, ty } = view.value;
+    return {
+      id,
+      says: fill(who.length > 1 ? w.writeMore : w.writes, {
+        name: who[0]!.name,
+        n: who.length - 1,
+      }),
+      style: {
+        borderColor: who[0]!.color,
+        transform: `translate(${b.x * zoom + tx}px, ${(b.y + b.h) * zoom + ty + 4}px)`,
+      },
+    };
+  })
+);
 function setText(id: string, text: string) {
-  const first = fresh === id;
-  fresh = null;
   const field = byId.value.get(id)?.type === "image" ? "alt" : "text";
-  void commit([{ op: "patch", id, fields: { [field]: text } }], !first);
+  void commit([{ op: "patch", id, fields: { [field]: text } }]);
 }
 
 // ---- Making things ------------------------------------------------------
@@ -2044,11 +2092,8 @@ function justMade(id: string) {
   selected.value = new Set([id]);
   if (ONE_SHOT.includes(tool.value)) tool.value = "select";
 }
-/** The sticky or text just made: its first words undo with it, in one step. */
-let fresh: string | null = null;
 async function addSticky(x: number, y: number, edit = true, text = "") {
   const id = newId("st");
-  fresh = id;
   await commit([
     put(id, {
       type: "sticky",
@@ -2093,7 +2138,6 @@ function addStickyIn(section?: Section) {
 }
 async function addText(x: number, y: number) {
   const id = newId("tx");
-  fresh = id;
   await commit([
     put(id, {
       type: "text",
@@ -2188,7 +2232,8 @@ function point(e: PointerEvent) {
 
 function down(e: PointerEvent) {
   shapesOpen.value = false;
-  if (editing.value) finishEdit();
+  finishEdit();
+  if (editing.value) return;
   svg.value?.setPointerCapture(e.pointerId);
   const p = point(e);
   pointers.set(e.pointerId, { x: p.sx, y: p.sy });
@@ -2214,8 +2259,7 @@ function down(e: PointerEvent) {
     drag = {
       kind: "transform",
       handle: (e.target as Element).getAttribute("data-handle") as
-        | Handle
-        | "rotate",
+        Handle | "rotate",
       x0: p.x,
       y0: p.y,
       box: { ...f.box },
@@ -2717,7 +2761,6 @@ function putNext(from: Node, side: Side, linked: Node | undefined): string {
     );
   // Not awaited: what is typed next must not wait for the server.
   void commit(ops);
-  fresh = id;
   following.value = null;
   reveal(at);
   announcement.value = w.flow.added;
@@ -2755,7 +2798,9 @@ function onEditorTab(e: KeyboardEvent) {
   const id = editing.value;
   if (!id || !isNode(byId.value.get(id))) return;
   e.preventDefault();
+  e.stopPropagation();
   finishEdit();
+  if (editing.value) return;
   selected.value = new Set([id]);
   if (e.shiftKey) toParent();
   else addNext();
@@ -2807,7 +2852,6 @@ function addShapeAtCenter(type = true) {
   ]);
   justMade(id);
   if (!type) return;
-  fresh = id;
   void startEdit(id);
 }
 
@@ -2827,7 +2871,7 @@ async function tidyUp() {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!still && to.size <= MAX_ANIMATED) {
     const began = performance.now();
-    for (let t = 0; t < 1; ) {
+    for (let t = 0; t < 1;) {
       t = Math.min(1, (performance.now() - began) / 220);
       preview.value = at(1 - (1 - t) ** 3);
       await new Promise(requestAnimationFrame);
@@ -2936,12 +2980,14 @@ function onKey(e: KeyboardEvent) {
     return void (e.preventDefault(), e.shiftKey ? redo() : undo());
   if (mod && k === "y") return void (e.preventDefault(), redo());
   if (mod && k === "a")
-    return void (e.preventDefault(),
-    select(
-      els.value
-        .filter((x) => !["dot", "section", "frame"].includes(x.type))
-        .map((x) => x.id)
-    ));
+    return void (
+      e.preventDefault(),
+      select(
+        els.value
+          .filter((x) => !["dot", "section", "frame"].includes(x.type))
+          .map((x) => x.id)
+      )
+    );
   if (mod && k === "d") return void (e.preventDefault(), duplicate());
   if (mod && k === "c") return copySelected();
   if (mod && k === "x") {
@@ -3045,6 +3091,15 @@ const others = computed(() =>
   [...othersMap.values()].filter((o) => o.userId !== me.userId)
 );
 const people = ref<AppPerson[]>([]);
+const cursors = ref<OfficeCursors | null>(null);
+onMounted(
+  () =>
+    (cursors.value!.toScreen = ({ x, y }) => ({
+      x: x * view.value.zoom + view.value.tx,
+      y: y * view.value.zoom + view.value.ty,
+    }))
+);
+watch(view, () => cursors.value?.redraw(), { deep: true, flush: "post" });
 const following = ref<string | null>(null);
 const followed = computed(() =>
   people.value.find((p) => p.userId === following.value)
@@ -3078,6 +3133,7 @@ const inPanel = () =>
 
 app.onPeople((list) => {
   people.value = list.filter((p) => p.userId !== me.userId);
+  cursors.value?.keep(list);
   const here = new Set(list.map((p) => p.userId));
   for (const [k, o] of othersMap) if (!here.has(o.userId)) othersMap.delete(k);
 });
@@ -3113,7 +3169,8 @@ app.onPresence((p: AppPresence) => {
     seen: 0,
   };
   o.seen = Date.now();
-  if (d.c) o.cursor = d.c;
+  if (d.c && p.userId !== me.userId)
+    cursors.value?.show(p, { x: d.c[0], y: d.c[1] });
   if (d.v) o.viewport = d.v;
   if ("s" in d) o.drawing = d.s ?? null;
   if (d.l) o.laser = d.l;
@@ -3268,14 +3325,19 @@ function laserAt(x: number, y: number) {
 
 // ---- Screen readers: one summary every 10 s ----------------------------
 const announcement = ref("");
-const pending = new Map<string, { changes: number; stickies: number }>();
+/** By person: the elements they changed, and the stickies among them that are
+ * new. What is typed comes in many posts. */
+const pending = new Map<
+  string,
+  { changed: Set<string>; stickies: Set<string> }
+>();
 function noteRemote(userId: string, ops: AppOp[]) {
-  const e = pending.get(userId) ?? { changes: 0, stickies: 0 };
-  e.changes += ops.length;
-  e.stickies += ops.filter(
-    (o) =>
-      o.op === "put" && o.element.type === "sticky" && !byId.value.has(o.id)
-  ).length;
+  const e = pending.get(userId) ?? { changed: new Set(), stickies: new Set() };
+  for (const o of ops) {
+    e.changed.add(o.id);
+    if (o.op === "put" && o.element.type === "sticky" && !byId.value.has(o.id))
+      e.stickies.add(o.id);
+  }
   pending.set(userId, e);
 }
 let announcer: ReturnType<typeof setInterval> | undefined;
@@ -3284,14 +3346,13 @@ function announce() {
   const names = [...pending.keys()]
     .map((u) => people.value.find((p) => p.userId === u)?.name ?? "…")
     .join(", ");
-  const total = [...pending.values()].reduce((a, b) => ({
-    changes: a.changes + b.changes,
-    stickies: a.stickies + b.stickies,
-  }));
+  const all = [...pending.values()];
+  const changes = all.reduce((n, e) => n + e.changed.size, 0);
+  const stickies = all.reduce((n, e) => n + e.stickies.size, 0);
   announcement.value =
-    total.stickies && total.stickies === total.changes
-      ? fill(w.announceStickies, { names, n: total.stickies })
-      : fill(w.announce, { names, n: total.changes });
+    stickies && stickies === changes
+      ? fill(w.announceStickies, { names, n: stickies })
+      : fill(w.announce, { names, n: changes });
   pending.clear();
 }
 

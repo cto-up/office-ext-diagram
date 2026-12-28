@@ -1,6 +1,8 @@
 /** The page of tests: one frame a person, on the retro starter's board. */
 import { build } from "esbuild";
+import type { FrameLocator, Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import type { OfficeText } from "office-ext-sdk/parts/text";
 
 export interface Person {
   id: string;
@@ -15,6 +17,20 @@ export interface Person {
 }
 
 const app = new URL("../../apps/whiteboard/", import.meta.url);
+
+/** The text open on the board: its box, where one types, and what it holds. */
+export const editor = (f: FrameLocator) => f.locator("office-text.editor");
+export const field = (f: FrameLocator) => editor(f).getByRole("textbox");
+export const written = (f: FrameLocator) =>
+  editor(f).evaluate((el) => (el as OfficeText).value);
+
+/** Writes over all that is there, by the keyboard: Playwright's own fill does
+ * not reach it in WebKit. */
+export async function rewrite(page: Page, f: FrameLocator, text: string) {
+  await field(f).focus();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(text);
+}
 
 export async function officePage(
   people: Person[],
