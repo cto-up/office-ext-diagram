@@ -27,7 +27,7 @@
     "ajv": "^8.17.1",
     "esbuild": "^0.25.0",
     "happy-dom": "^20.0.0",
-    "office-ext": "^0.2.0",
+    "office-ext": "^0.5.0",
     "pdfjs-dist": "^5.7.284",
     "typescript": "~5.7.3",
     "vite": "^6.4.6",
