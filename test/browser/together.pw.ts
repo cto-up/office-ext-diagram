@@ -43,10 +43,6 @@ async function write(f: FrameLocator) {
   await note(f).dblclick();
   await expect(field(f)).toBeFocused();
 }
-/** Back to the text, by the editor itself: Playwright's own focus puts the
- * caret at the start in Chromium. */
-const back = (f: FrameLocator) =>
-  editor(f).evaluate((el: HTMLElement) => el.focus());
 const box = async (of: Locator) => (await of.boundingBox())!;
 
 test("two people write one sticky at once, and nobody's words are lost", async ({
@@ -67,9 +63,9 @@ test("two people write one sticky at once, and nobody's words are lost", async (
   await write(b);
   await field(b).press("ControlOrMeta+Home");
   await page.keyboard.type("The ");
-  await back(a);
+  await field(a).focus();
   await page.keyboard.type(" only");
-  await back(b);
+  await field(b).focus();
   await page.keyboard.type("new ");
   for (const f of [a, b])
     await expect.poll(() => written(f)).toBe("The new Price in euros only");
