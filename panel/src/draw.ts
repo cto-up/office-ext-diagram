@@ -217,7 +217,9 @@ export function pictureSvg(
       }
       case "image":
         parts.push(
-          `<image href="${e.src}" x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" preserveAspectRatio="none"/>`
+          e.src
+            ? `<image href="${e.src}" x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" preserveAspectRatio="none"/>`
+            : `<rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" fill="#e5e7eb"/>`
         );
         break;
       case "dot":

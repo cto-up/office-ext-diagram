@@ -1,7 +1,7 @@
 {
   "id": "com.ctoup.whiteboard",
   "prefix": "ctoup_whiteboard",
-  "version": "1.14.2",
+  "version": "1.15.0",
   "name": {
     "en": "Diagram",
     "fr": "Diagramme"
@@ -925,8 +925,7 @@
             "y",
             "z",
             "w",
-            "h",
-            "src"
+            "h"
           ],
           "properties": {
             "type": {
@@ -970,7 +969,19 @@
               "minimum": 0,
               "maximum": 1
             },
+            "image": {
+              "description": "The id of an image that Office keeps for the board, as it gave it when the image was added. Without it, src.",
+              "type": "string",
+              "maxLength": 36,
+              "pattern": "^[0-9a-f-]{36}$"
+            },
+            "alt": {
+              "description": "What the image shows, for who cannot see it.",
+              "type": "string",
+              "maxLength": 200
+            },
             "src": {
+              "description": "The image itself, when Office does not keep it. It takes room on the board: prefer image.",
               "type": "string",
               "maxLength": 1500000,
               "pattern": "^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$"

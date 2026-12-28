@@ -16,7 +16,7 @@ const made = (version: string) =>
     El
   >;
 
-describe.each(["1.4.0", "1.9.0", "1.11.0", "1.12.0"])("a board made with %s", (version) => {
+describe.each(["1.4.0", "1.9.0", "1.11.0", "1.12.0", "1.15.0"])("a board made with %s", (version) => {
   const elements = made(version);
 
   it("is drawn as that version drew it", () => {

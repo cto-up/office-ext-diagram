@@ -204,12 +204,16 @@ export type El =
   | Dot
   | ImageEl;
 
-/** A pasted picture, stored as a data URL. */
+/** A picture that Office keeps, by its id; or, from a guest, a shape of the
+ * team or before 1.15.0, a data URL. */
 export interface ImageEl extends Base {
   type: "image";
   w: number;
   h: number;
-  src: string;
+  image?: string;
+  src?: string;
+  /** What it shows, for who cannot see it. */
+  alt?: string;
 }
 
 /** A view: board point p is at screen p*zoom + (tx, ty). */
@@ -480,10 +484,13 @@ export function dotsOf(els: El[], me: string) {
 }
 
 /** The longest text an element takes (the manifest's). */
-export const maxText = (type: string) => (type === "text" ? 2000 : 500);
+export const maxText = (type: string) =>
+  type === "text" ? 2000 : type === "image" ? 200 : 500;
 
-/** What the outline lists: a shape too, with or without its text. */
-export type Written = Sticky | TextEl | Shape | ShapeEl;
+/** What the outline lists: a shape and an image too, with or without words. */
+export type Written = Sticky | TextEl | Shape | ShapeEl | ImageEl;
+export const wordsOf = (e: Written) =>
+  (e.type === "image" ? e.alt : e.text) ?? "";
 /** readingOrder is how the outline lists text: sections, then the stickies,
  * texts and shapes in each from top to bottom, left to right; the rest after. */
 export function readingOrder(
@@ -493,7 +500,7 @@ export function readingOrder(
     .filter((e): e is Section => e.type === "section")
     .sort((a, b) => a.y - b.y || a.x - b.x);
   const texts = els.filter((e): e is Written =>
-    ["sticky", "text", "rect", "ellipse", "shape"].includes(e.type)
+    ["sticky", "text", "rect", "ellipse", "shape", "image"].includes(e.type)
   );
   const order = (a: Base, b: Base) => a.y - b.y || a.x - b.x;
   const used = new Set<string>();
@@ -1159,7 +1166,7 @@ export function cloneAll(
     });
 }
 
-/** The size a pasted image is drawn and stored at: at most `max` on its long side. */
+/** The size an image is drawn at: at most `max` on its long side. */
 export function fitImage(
   w: number,
   h: number,

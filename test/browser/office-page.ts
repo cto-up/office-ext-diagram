@@ -8,6 +8,7 @@ export interface Person {
   name: string;
   color: string;
   canEdit?: boolean;
+  guest?: boolean;
   locale?: string;
   width?: number;
   height?: number;
@@ -19,7 +20,8 @@ export async function officePage(
   people: Person[],
   elements?: Record<string, unknown>,
   team?: string,
-  source?: string
+  source?: string,
+  images: Record<string, { type: string; base64: string } | "gone"> = {}
 ): Promise<string> {
   const extension = JSON.parse(
     readFileSync(new URL("../../extension.json", import.meta.url), "utf8")
@@ -42,6 +44,7 @@ export async function officePage(
     PEOPLE: people.map((p) => ({ canEdit: true, locale: "en-US", ...p })),
     ELEMENTS: elements ?? retro.elements,
     TEAM: team ? { name: team, elements: {}, version: 0 } : null,
+    IMAGES: images,
     SOURCE: source ? { kind: "mermaid", text: source } : undefined,
   };
   const frames = people.map(

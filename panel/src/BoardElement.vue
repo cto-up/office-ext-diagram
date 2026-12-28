@@ -143,15 +143,31 @@
         </div>
       </foreignObject>
       <image
-        v-else-if="el.type === 'image'"
-        :href="el.src"
+        v-else-if="el.type === 'image' && href"
+        :href="href"
         :x="el.x"
         :y="el.y"
         :width="el.w"
         :height="el.h"
         preserveAspectRatio="none"
         :opacity="el.opacity ?? 1"
+        role="img"
+        :aria-label="el.alt || w?.image.one"
       />
+      <g v-else-if="el.type === 'image'" class="no-image">
+        <rect :x="el.x" :y="el.y" :width="el.w" :height="el.h" rx="6" />
+        <foreignObject
+          v-if="href === null"
+          :x="el.x"
+          :y="el.y"
+          :width="el.w"
+          :height="el.h"
+        >
+          <div xmlns="http://www.w3.org/1999/xhtml" class="lost">
+            {{ w?.image.gone }}
+          </div>
+        </foreignObject>
+      </g>
       <circle
         v-else-if="el.type === 'dot'"
         :cx="el.x"
@@ -185,7 +201,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, inject } from "vue";
 import { textBelow } from "./shapes";
 import {
   dashArray,
@@ -207,6 +223,8 @@ import {
   textBox,
   tint,
 } from "./draw";
+import type { Words } from "./i18n";
+import { IMAGES } from "./images";
 
 /** One element of the board, re-rendered only when its object changes
  *, in its own style. */
@@ -217,6 +235,7 @@ const props = withDefaults(
     dots?: number;
     /** Just dropped: settles with a short ease. */
     settle?: boolean;
+    w?: Words;
   }>(),
   {
     editing: false,
@@ -224,6 +243,13 @@ const props = withDefaults(
     settle: false,
   }
 );
+
+const images = inject(IMAGES);
+/** Null: Office no longer has it. */
+const href = computed(() => {
+  if (props.el.type !== "image") return undefined;
+  return props.el.image ? images?.urlOf(props.el.image) : props.el.src;
+});
 
 /** The element's rotation about its centre. */
 const turned = computed(() => {

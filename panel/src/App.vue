@@ -31,6 +31,7 @@
           :editing="editing === el.id"
           :dots="el.type === 'sticky' ? (dots.count.get(el.id) ?? 0) : 0"
           :settle="settling.has(el.id)"
+          :w="w"
         />
 
         <!-- Only the frame that is shown -->
@@ -286,6 +287,24 @@
       >
         <span v-html="t.icon" />
       </button>
+      <button
+        type="button"
+        class="tool"
+        :title="w.image.add"
+        :aria-label="w.image.add"
+        data-test="wb-add-image"
+        @click="imageField?.click()"
+      >
+        <span v-html="ICONS.image" />
+      </button>
+      <input
+        ref="imageField"
+        type="file"
+        multiple
+        hidden
+        :accept="IMAGE_TYPES.join()"
+        @change="pickedImages"
+      />
       <span class="sep" />
       <button
         v-for="c in palette"
@@ -521,6 +540,17 @@
         <span v-html="ICONS.shape" />
       </button>
       <button
+        v-if="oneImage"
+        type="button"
+        class="tool"
+        :title="w.image.describe"
+        :aria-label="w.image.describe"
+        data-test="wb-describe-image"
+        @click="describeImage"
+      >
+        <span v-html="ICONS.describe" />
+      </button>
+      <button
         v-if="canKeep"
         type="button"
         class="tool"
@@ -611,11 +641,16 @@
           <li v-for="(it, n) in g.items" :key="it.id">
             <textarea
               :data-item="it.id"
-              :aria-label="fill(w.flow.item, { n: n + 1 })"
+              :aria-label="
+                it.type === 'image'
+                  ? w.image.shows
+                  : fill(w.flow.item, { n: n + 1 })
+              "
+              :placeholder="it.type === 'image' ? w.image.shows : undefined"
               :aria-describedby="
                 nextNames.has(it.id) ? `then-${it.id}` : undefined
               "
-              :value="drafts[it.id] ?? it.text ?? ''"
+              :value="drafts[it.id] ?? wordsOf(it)"
               :readonly="!app.canEdit"
               rows="2"
               :maxlength="maxText(it.type)"
@@ -732,6 +767,9 @@
       </div>
     </div>
 
+    <div v-if="adding && !toast" class="toast" role="status">
+      {{ w.image.adding }}
+    </div>
     <div v-if="toast" class="toast" role="alert">
       {{ toast }}
       <button v-if="toastUndo" type="button" @click="toastUndo">
@@ -748,6 +786,7 @@ import {
   nextTick,
   onBeforeUnmount,
   onMounted,
+  provide,
   reactive,
   ref,
   shallowRef,
@@ -828,7 +867,9 @@ import {
   type TextEl,
   type Tool,
   type View,
+  type ImageEl,
   type Written,
+  wordsOf,
 } from "./board";
 import { fill, words } from "./i18n";
 import {
@@ -884,6 +925,7 @@ import FramesPanel from "./FramesPanel.vue";
 import PresentBar from "./PresentBar.vue";
 import { framePart, made, partOf, type Format } from "./export";
 import { usePresentation } from "./present";
+import { createImages, IMAGES, IMAGE_TYPES, MAX_ADDED } from "./images";
 import PointerLayer, { type Other as Pointer } from "./PointerLayer.vue";
 
 const props = defineProps<{ app: OfficeApp }>();
@@ -908,12 +950,15 @@ app.onChange((source, batch) => {
 });
 const els = store.list;
 // White paper whatever the theme: the same picture is shown to everybody.
+const images = createImages(app);
+provide(IMAGES, images);
 app.keepPicture(async () => {
+  const drawn = await images.filled(liveEls.value as El[], true);
   const {
     svg,
     w: pw,
     h: ph,
-  } = pictureSvg(liveEls.value as El[], "#1f2937", "#ffffff");
+  } = pictureSvg(drawn, "#1f2937", "#ffffff");
   return svg.length < MAX_SVG ? svg : toPng(svg, pw, ph, PICTURE_WIDTH);
 });
 const byId = {
@@ -1220,8 +1265,11 @@ const canKeep = computed(
 );
 const over = (t: TooMuch) => fill(w.kept.over[t.what], { n: t.n, max: t.max });
 
-function startSaving() {
-  const own = lifted(selectedLive());
+async function startSaving() {
+  // The team's shapes are not in this board, where Office keeps its images.
+  const all = await images.filled(selectedLive()).catch(() => null);
+  if (!all) return showToast(w.kept.failed);
+  const own = lifted(all);
   if (!own.length) return;
   const much = tooMuchIn(own);
   if (much) return showToast(over(much));
@@ -1286,11 +1334,15 @@ function placed(name: string) {
 }
 function onDrop(e: DragEvent) {
   dropping.value = false;
-  const file = e.dataTransfer?.files[0];
-  if (!file || !app.canEdit) return;
-  if (/^image\/(png|jpeg|gif|webp)$/.test(file.type))
-    return void addImage(file);
-  void readFile(file);
+  const files = [...(e.dataTransfer?.files ?? [])];
+  if (!files.length || !app.canEdit) return;
+  const pictures = files.filter((f) => IMAGE_TYPES.includes(f.type));
+  if (!pictures.length) return void readFile(files[0]);
+  const r = svg.value!.getBoundingClientRect();
+  void addImages(
+    pictures,
+    toBoard(view.value, e.clientX - r.left, e.clientY - r.top)
+  );
 }
 /** Shapes of a library go to the team; without one, or without room, they are
  * in the panel while the board is open. */
@@ -1617,10 +1669,10 @@ function onPaste(e: ClipboardEvent) {
   if (editing.value || !app.canEdit || inField(e)) return;
   clearTimeout(pasteFallback);
   e.preventDefault();
-  const file = [...(e.clipboardData?.files ?? [])].find((f) =>
-    /^image\/(png|jpeg|gif|webp)$/.test(f.type)
+  const pictures = [...(e.clipboardData?.files ?? [])].filter((f) =>
+    IMAGE_TYPES.includes(f.type)
   );
-  if (file) return void addImage(file);
+  if (pictures.length) return void addImages(pictures);
   const text = e.clipboardData?.getData("text/plain") ?? "";
   if (clip.length && (!text || text === clipText)) return pasteClip();
   if (!text.trim()) return;
@@ -1756,41 +1808,106 @@ function viewCentre() {
     y: (size.h / 2 - view.value.ty) / z,
   };
 }
-/** A pasted image, at most 1600 px, as PNG or JPEG, if the board has room. */
-async function addImage(file: Blob) {
-  try {
-    const bmp = await createImageBitmap(file);
-    const fit = fitImage(bmp.width, bmp.height);
-    const canvas = document.createElement("canvas");
-    canvas.width = fit.w;
-    canvas.height = fit.h;
-    canvas.getContext("2d")!.drawImage(bmp, 0, 0, fit.w, fit.h);
-    const png = canvas.toDataURL("image/png");
-    const jpeg = canvas.toDataURL("image/jpeg", 0.85);
-    const src =
-      file.type === "image/png" && png.length <= jpeg.length * 1.5 ? png : jpeg;
-    const used = JSON.stringify(els.value).length;
-    if (src.length > 1_500_000 || used + src.length > MAX_BOARD_BYTES)
-      return showToast(w.imageTooBig);
-    const c = viewCentre();
-    const shown = fitImage(fit.w, fit.h, 480);
-    const id = newId("image");
-    await commit([
-      put(id, {
-        type: "image",
-        src,
-        x: Math.round(c.x - shown.w / 2),
-        y: Math.round(c.y - shown.h / 2),
-        w: shown.w,
-        h: shown.h,
-        z: zTop(),
-        author: me.userId,
-      } as El),
-    ]);
-    selected.value = new Set([id]);
-  } catch {
-    showToast(w.imageUnreadable);
+const imageField = ref<HTMLInputElement | null>(null);
+function pickedImages() {
+  const files = [...(imageField.value!.files ?? [])];
+  imageField.value!.value = "";
+  svg.value?.focus();
+  void addImages(files);
+}
+/** How many are on their way to Office. */
+const adding = ref(0);
+type Taken = Pick<ImageEl, "image" | "w" | "h"> & { src?: string };
+/** Images side by side round a point, in one Undo. */
+async function addImages(files: File[], at?: { x: number; y: number }) {
+  if (!files.length) return;
+  if (files.length > MAX_ADDED)
+    return showToast(fill(w.image.many, { n: files.length, max: MAX_ADDED }));
+  const taken: Taken[] = [];
+  let why = "";
+  adding.value += files.length;
+  for (const file of files) {
+    try {
+      taken.push(await take(file, taken));
+    } catch (e) {
+      why = whyNot((e as { code?: string })?.code);
+    } finally {
+      adding.value--;
+    }
   }
+  if (taken.length) {
+    const GAP = 24;
+    const shown = taken.map((t) => ({ ...t, ...fitImage(t.w, t.h, 480) }));
+    const c = at ?? viewCentre();
+    let x = c.x - shown.reduce((n, s) => n + s.w + GAP, -GAP) / 2;
+    const z = zFront(shown.length);
+    const ops = shown.map((s) => {
+      const op = put(newId("image"), {
+        type: "image",
+        ...s,
+        x: Math.round(x),
+        y: Math.round(c.y - s.h / 2),
+        z: z.shift()!,
+        author: me.userId,
+      } as El);
+      x += s.w + GAP;
+      return op;
+    });
+    await commit(ops);
+    tool.value = "select";
+    selected.value = new Set(ops.map((o) => o.id));
+    announcement.value = w.image.added;
+  }
+  if (why) showToast(why);
+}
+function whyNot(code?: string) {
+  if (code === "not_an_image") return w.image.unreadable;
+  if (code === "file_too_large") return w.image.tooLarge;
+  if (code === "app_images_limit") return w.image.limit;
+  if (code === "rate_limited") return w.image.often;
+  if (code === "no_room") return w.image.noRoom;
+  return w.image.failed;
+}
+async function take(file: File, before: Taken[]): Promise<Taken> {
+  try {
+    const { id, width, height } = await app.addImage(file);
+    return { image: id, w: width, h: height };
+  } catch (e) {
+    // Office keeps none for a guest: theirs goes in the board itself.
+    if ((e as { code?: string })?.code !== "not_available") throw e;
+    return inBoard(file, before);
+  }
+}
+/** An image as a PNG or JPEG data URL, at most 1600 px, if the board has room. */
+async function inBoard(file: File, before: Taken[]): Promise<Taken> {
+  const bmp = await createImageBitmap(file).catch(() => {
+    throw { code: "not_an_image" };
+  });
+  const fit = fitImage(bmp.width, bmp.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = fit.w;
+  canvas.height = fit.h;
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0, fit.w, fit.h);
+  const png = canvas.toDataURL("image/png");
+  const jpeg = canvas.toDataURL("image/jpeg", 0.85);
+  const src =
+    file.type === "image/png" && png.length <= jpeg.length * 1.5 ? png : jpeg;
+  const used = JSON.stringify([els.value, before]).length;
+  if (src.length > 1_500_000 || used + src.length > MAX_BOARD_BYTES)
+    throw { code: "no_room" };
+  return { src, ...fit };
+}
+/** The one image that is selected, to say what it shows. */
+const oneImage = computed(() => {
+  const [el, more] = selectedEls.value;
+  return el?.type === "image" && !more && !el.locked ? el : undefined;
+});
+async function describeImage() {
+  const id = oneImage.value!.id;
+  side.value = null;
+  outlineOpen.value = true;
+  await nextTick();
+  outlineField(id)?.focus();
 }
 function isLocked(id: string) {
   return !!(byId.value.get(id) as { locked?: boolean } | undefined)?.locked;
@@ -1908,7 +2025,8 @@ function finishEdit() {
 function setText(id: string, text: string) {
   const first = fresh === id;
   fresh = null;
-  void commit([{ op: "patch", id, fields: { text } }], !first);
+  const field = byId.value.get(id)?.type === "image" ? "alt" : "text";
+  void commit([{ op: "patch", id, fields: { [field]: text } }], !first);
 }
 
 // ---- Making things ------------------------------------------------------
@@ -2781,14 +2899,14 @@ const nextNames = computed(() => {
   }
   return out;
 });
+const outlineField = (id: string) =>
+  document.querySelector<HTMLElement>(`.outline [data-item="${id}"]`);
 async function addNextInOutline(id: string) {
   const from = byId.value.get(id);
   if (!isNode(from)) return;
   const made = putNext(from, wayOn(id, liveEls.value), from);
   await nextTick();
-  document
-    .querySelector<HTMLElement>(`.outline [data-item="${made}"]`)
-    ?.focus();
+  outlineField(made)?.focus();
 }
 
 // ---- Keyboard -----------------------------------------------------------
@@ -2895,6 +3013,8 @@ function onKey(e: KeyboardEvent) {
   if (e.key === "-") return zoomBy(1 / 1.25);
   if (e.key === "0") return fitAll();
   if (e.key === "?") return void (helpOpen.value = true);
+  if (k === "i" && app.canEdit)
+    return void (e.preventDefault(), imageField.value?.click());
   if (k === "n" && app.canEdit) {
     tool.value = "sticky";
     return addStickyAtCenter();
@@ -3181,8 +3301,8 @@ const outlineOpen = ref(false);
 const drafts = reactive<Record<string, string>>({});
 function saveDraft(id: string, text: string) {
   delete drafts[id];
-  if (byId.value.get(id) && (byId.value.get(id) as Sticky).text !== text)
-    setText(id, text);
+  const el = byId.value.get(id);
+  if (el && wordsOf(el as Written) !== text) setText(id, text);
 }
 const helpOpen = ref(false);
 const helpClose = ref<HTMLButtonElement | null>(null);
@@ -3249,7 +3369,12 @@ async function exportPart(c: { what: string; format: Format; scale: number }) {
   if (exporting.value) return;
   exporting.value = true;
   try {
-    const parts = partsOf(c.what);
+    const parts = await Promise.all(
+      partsOf(c.what).map(async (p) => ({
+        ...p,
+        els: await images.filled(p.els),
+      }))
+    );
     const name = c.what === "frames" ? app.context.app.name : parts[0].name;
     const args = await made(parts, c.format, c.scale, name);
     const res = await app.action<{ posted?: boolean }>("image.export", args);
@@ -3385,6 +3510,14 @@ function hashOf(s: string): number {
 const jitter = () => Math.round(Math.random() * 40 - 20);
 
 // ---- Life ---------------------------------------------------------------
+watch(
+  () =>
+    visible.value
+      .flatMap((e) => (e.type === "image" && e.image ? [e.image] : []))
+      .join(),
+  (ids) => ids && images.want(ids.split(",")),
+  { immediate: true }
+);
 let resize: ResizeObserver | undefined;
 onMounted(() => {
   measure();
@@ -3407,5 +3540,6 @@ onBeforeUnmount(() => {
   document.removeEventListener("paste", onPaste);
   resize?.disconnect();
   clearInterval(announcer);
+  images.stop();
 });
 </script>

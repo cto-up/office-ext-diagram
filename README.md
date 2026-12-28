@@ -6,6 +6,7 @@ An extension of Office: draw together, in a meeting, on a card or in a notebook 
 | --- | --- |
 | `extension.json` | What the extension is, and what a board holds |
 | `panel/` | The panel, in Vue, on [`office-ext-sdk`](https://www.npmjs.com/package/office-ext-sdk) |
+| `panel/src/images.ts` | The images of a board, read when they come into view. Office keeps them; the board has their ids |
 | `apps/whiteboard/index.html` | The panel as Office takes it, which `npm run build` writes |
 | `test/made-with-*` | A board made with that version of the panel, and the picture it drew |
 | `test/browser/` | Two people on one board, with a small stand-in for Office (`office.ts`) |
@@ -23,7 +24,20 @@ An extension of Office: draw together, in a meeting, on a card or in a notebook 
 
 > Note: `dev`, `check`, `pack` and `submit` need `office-ext` 0.1.2 or later, for a panel in `extension.json`.
 
+> Note: it needs `office-ext-sdk` 0.5.0, and an Office that keeps images. When npm does not have a version yet: `make install PACKAGES=<folder of its .tgz>`.
+
 > Note: to give the address once for all: `git config office.address <address>`. Without `make`, as on Windows, `package.json` has the same commands: `npm run dev`.
+
+## Images
+
+| What | Limit | Where |
+| --- | --- | --- |
+| An image given | 25 MB; Office keeps it at 1,600 pixels a side and 500 KB at most | Office |
+| Images of a board | 100 | Office |
+| Images added at once | 10 | `MAX_ADDED` |
+| What an image shows | 200 characters | `maxText`, and Office by `extension.json` |
+
+> Note: Office keeps none for a guest of a meeting, nor for a shape of the team: those are in the board itself, as `src`, in its 2 MB. So are those added before 1.15.0.
 
 ## Release a version
 

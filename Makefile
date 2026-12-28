@@ -11,8 +11,9 @@ endif
 help: ## What you can run
 	@awk -F':.*## ' '/^[a-z-]+:.*## / { printf "  make %-14s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
+# PACKAGES: a folder with office-ext-sdk-*.tgz and office-ext-*.tgz that npm does not have yet
 install: ## The packages, and the browsers of the tests
-	npm install
+	npm install $(if $(PACKAGES),--no-save --no-package-lock $(wildcard $(PACKAGES)/office-ext*.tgz))
 	npx playwright install chromium webkit
 
 dev: ## Diagram in your test organization, again at each save. Ctrl+C removes it

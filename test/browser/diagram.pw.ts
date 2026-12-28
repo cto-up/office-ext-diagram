@@ -668,12 +668,13 @@ test("copy and paste, a pasted image, a group that selects as one, and a lock th
   const img = await page.evaluate(
     () =>
       Object.values(window.server.elements).find((e) => e.type === "image") as {
-        src: string;
+        image: string;
         w: number;
+        h: number;
       }
   );
-  expect(img.src).toMatch(/^data:image\/(png|jpeg);base64,/);
-  expect(img.w).toBeLessThanOrEqual(1600);
+  expect(img).toMatchObject({ w: 480, h: 240 });
+  expect(await page.evaluate((id) => id in window.IMAGES, img.image)).toBe(true);
 
   // Group the two stickies: a click on one selects both.
   await board(a).press("Escape");

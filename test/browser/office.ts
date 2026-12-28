@@ -26,7 +26,16 @@ declare global {
       version: string;
       permissions: string[];
     };
-    PEOPLE: (AppPerson & { id: string; canEdit: boolean; locale: string })[];
+    PEOPLE: (AppPerson & {
+      id: string;
+      canEdit: boolean;
+      locale: string;
+      guest?: boolean;
+    })[];
+    /** What Office keeps of each image; "gone" once it deleted it. */
+    IMAGES: Record<string, { type: string; base64: string } | "gone">;
+    /** Why Office takes no image, when it does not. */
+    refuse?: string;
     ELEMENTS: Record<string, AppElement>;
     server: {
       version: number;
@@ -63,6 +72,21 @@ const asPerson = ({ person: { id, userId, name, color } }: Seat) => ({
   color,
 });
 
+async function addImage({ person }: Seat, { type, data }: { type: string; data: ArrayBuffer }) {
+  if (person.guest) throw new Error("not_available");
+  if (window.refuse) throw new Error(window.refuse);
+  const { width, height } = await createImageBitmap(new Blob([data], { type })).catch(() => {
+    throw new Error("not_an_image");
+  });
+  const n = Object.keys(window.IMAGES).length;
+  const id = `30000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  let text = "";
+  for (const b of new Uint8Array(data)) text += String.fromCharCode(b);
+  window.IMAGES[id] = { type, base64: btoa(text) };
+  const k = Math.min(1, 1600 / Math.max(width, height));
+  return { id, width: Math.round(width * k), height: Math.round(height * k) };
+}
+
 function answer(me: Seat, { method, params }: Request): unknown {
   const { person } = me;
   switch (method) {
@@ -75,7 +99,7 @@ function answer(me: Seat, { method, params }: Request): unknown {
         me: { userId: person.userId, name: person.name, color: person.color },
         locale: person.locale,
         theme: { dark: false, vars: {} },
-        guest: false,
+        guest: !!person.guest,
         surface: "meeting_panel",
         full: false,
         version: server.version,
@@ -97,6 +121,18 @@ function answer(me: Seat, { method, params }: Request): unknown {
       for (const f of frames)
         send(f, "ops", { version, ops, userId: person.userId, clientId: person.id });
       return { version };
+    }
+    case "addImage":
+      return addImage(me, params as { type: string; data: ArrayBuffer });
+    case "images": {
+      const { ids } = params as { ids: string[] };
+      if (ids.length > 20) throw new Error("field_invalid");
+      return ids.map((id) => {
+        const kept = window.IMAGES[id];
+        if (!kept || kept === "gone") return { id, gone: true };
+        const data = Uint8Array.from(atob(kept.base64), (c) => c.charCodeAt(0)).buffer;
+        return { id, type: kept.type, data };
+      });
     }
     case "team":
       if (!window.TEAM) throw new Error("app_no_team");
@@ -122,14 +158,14 @@ function answer(me: Seat, { method, params }: Request): unknown {
   }
 }
 
-window.addEventListener("message", (e) => {
+window.addEventListener("message", async (e) => {
   const me = frames.find((f) => f.frame.contentWindow === e.source);
   const request = e.data as Request;
   if (!me || request?.v !== 1 || !request.method) return;
   const reply = (more: object) =>
     me.frame.contentWindow!.postMessage({ v: 1, id: request.id, ...more }, "*");
   try {
-    reply({ result: answer(me, request) });
+    reply({ result: await answer(me, request) });
   } catch (error) {
     const { message } = error as Error;
     reply({ error: { code: message, message } });
