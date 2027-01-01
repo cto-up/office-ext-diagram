@@ -34,7 +34,7 @@ async function two(page: Page) {
       "data-status",
       "ready"
     );
-  return [page.frameLocator("#ana"), page.frameLocator("#bob")] as const;
+  return [page.frameLocator("#ana").frameLocator("iframe"), page.frameLocator("#bob").frameLocator("iframe")] as const;
 }
 const note = (f: FrameLocator) => f.locator("g.sticky").first();
 const stored = (page: Page) => page.evaluate(() => window.server.elements.s1);

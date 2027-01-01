@@ -10,7 +10,7 @@ async function open(page: Page, people: Person[], elements: Record<string, unkno
   await page.setViewportSize({ width: 1450, height: 740 });
   await page.setContent(await officePage(people, elements, team));
   for (const p of people) await expect(page.locator(`#${p.id}`)).toHaveAttribute("data-status", "ready");
-  return people.map((p) => page.frameLocator(`#${p.id}`));
+  return people.map((p) => page.frameLocator(`#${p.id}`).frameLocator("iframe"));
 }
 const shapes = (f: FrameLocator) => f.locator('[data-test="wb-shapes"]');
 const stored = (page: Page) => page.evaluate(() => Object.values(window.server.elements));

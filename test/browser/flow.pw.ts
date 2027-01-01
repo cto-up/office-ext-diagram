@@ -8,7 +8,7 @@ const ana = { id: "ana", userId: "u-ana", name: "Ana Lopez", color: "#2563eb" };
 async function open(page: Page, elements: Record<string, unknown> = {}, width = 640) {
   await page.setContent(await officePage([{ ...ana, width }], elements));
   await expect(page.locator("#ana")).toHaveAttribute("data-status", "ready");
-  return page.frameLocator("#ana");
+  return page.frameLocator("#ana").frameLocator("iframe");
 }
 const board = (f: FrameLocator) => f.locator("svg.canvas");
 type Stored = Box & { id: string; type: string; kind?: string; text?: string; from?: string; to?: string };

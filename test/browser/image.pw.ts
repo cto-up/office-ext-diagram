@@ -35,7 +35,7 @@ async function open(
   await page.setContent(await officePage(people, elements, team, undefined, images));
   for (const p of people)
     await expect(page.locator(`#${p.id}`)).toHaveAttribute("data-status", "ready");
-  return people.map((p) => page.frameLocator(`#${p.id}`));
+  return people.map((p) => page.frameLocator(`#${p.id}`).frameLocator("iframe"));
 }
 type Given = { base64: string; type?: string; name?: string };
 /** Pastes files, or drops them at a point of the board. */

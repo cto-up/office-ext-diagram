@@ -36,7 +36,7 @@ async function open(
       "data-status",
       "ready"
     );
-  return people.map((p) => page.frameLocator(`#${p.id}`));
+  return people.map((p) => page.frameLocator(`#${p.id}`).frameLocator("iframe"));
 }
 
 const board = (f: FrameLocator) => f.locator("svg.canvas");
@@ -224,8 +224,8 @@ test("a board of 2,000 elements stays smooth while a sticky is dragged", async (
     };
   await page.setContent(await officePage([ana], elements));
   await expect(page.locator("#ana")).toHaveAttribute("data-status", "ready");
-  const a = page.frameLocator("#ana");
-  const frame = page.frames().find((f) => f !== page.mainFrame())!;
+  const a = page.frameLocator("#ana").frameLocator("iframe");
+  const frame = page.frames()[2]!;
   await frame.evaluate(() => {
     const w = window as unknown as { longTasks: number[] };
     w.longTasks = [];
@@ -649,7 +649,8 @@ test("copy and paste, a pasted image, a group that selects as one, and a lock th
 
   // A screenshot on the clipboard becomes an image for everyone.
   const anaFrame = await (await page
-    .locator("#ana")
+    .frameLocator("#ana")
+    .locator("iframe")
     .elementHandle())!.contentFrame();
   await anaFrame!.evaluate(async () => {
     const c = document.createElement("canvas");

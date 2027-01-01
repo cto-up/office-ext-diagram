@@ -1,7 +1,7 @@
 {
   "id": "com.ctoup.whiteboard",
   "prefix": "ctoup_whiteboard",
-  "version": "1.16.0",
+  "version": "1.16.1",
   "name": {
     "en": "Diagram",
     "fr": "Diagramme"

@@ -58,7 +58,7 @@ const open = async (
       "data-status",
       "ready"
     );
-  return people.map((p) => page.frameLocator(`#${p.id}`));
+  return people.map((p) => page.frameLocator(`#${p.id}`).frameLocator("iframe"));
 };
 /** The file of the last export, as Office got it. */
 const exported = async (page: Page) => {
